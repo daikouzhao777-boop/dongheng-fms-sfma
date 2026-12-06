@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-pages/
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.auth_secret
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+Thumbs.db
+GEMINI.md

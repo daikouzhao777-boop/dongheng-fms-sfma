@@ -1,0 +1,32 @@
+{
+  "name": "动衡 FMS + SFMA 运动功能评估平台",
+  "short_name": "动衡评估",
+  "description": "教练端与会员端一体化 FMS 功能性动作筛查与 SFMA 选择性功能动作评估工作台",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#eef3f2",
+  "theme_color": "#176C6B",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
