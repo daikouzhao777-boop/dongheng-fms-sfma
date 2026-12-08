@@ -211,3 +211,151 @@ test('renderPoseToCanvas 设定导出尺寸并绘制骨架、角度与水印（�
   assert.ok(calls.includes('drawImage'));
   assert.ok(calls.some((c) => c.startsWith('text:动衡 · AI 辅助测量参考')));
 });
+
+test('poseEngine 跨模式并发 init 不泄漏实例且 close 次数匹配', async () => {
+  let createCalls = 0;
+  let closedCount = 0;
+  const createdModes: string[] = [];
+
+  const engine = createPoseEngine({
+    resolveAsset: (p) => `./${p}`,
+    loadVisionModule: async () => ({
+      FilesetResolver: { forVisionTasks: async () => ({}) },
+      PoseLandmarker: {
+        createFromOptions: async (_v, opts) => {
+          createCalls += 1;
+          const mode = String(opts.runningMode);
+          createdModes.push(mode);
+          await new Promise((r) => setTimeout(r, 12));
+          return {
+            detect: () => ({ landmarks: [], worldLandmarks: [] }),
+            detectForVideo: () => ({ landmarks: [], worldLandmarks: [] }),
+            close: () => {
+              closedCount += 1;
+            },
+          };
+        },
+      },
+    }),
+  });
+
+  const pImage = engine.init('IMAGE');
+  const pVideo1 = engine.init('VIDEO');
+  const pVideo2 = engine.init('VIDEO');
+
+  const [imgInst, vidInst1, vidInst2] = await Promise.all([pImage, pVideo1, pVideo2]);
+  assert.notEqual(imgInst, vidInst1);
+  assert.equal(vidInst1, vidInst2);
+  assert.equal(createCalls, 2);
+  assert.deepEqual(createdModes, ['IMAGE', 'VIDEO']);
+  assert.equal(closedCount, 1);
+
+  engine.dispose();
+  assert.equal(closedCount, 2);
+});
+
+test('poseEngine init 挂起期间调用 dispose 后立即重新 init 应成功且释放旧实例', async () => {
+  let seq = 0;
+  let closedCount = 0;
+  const instances: Array<{ id: number }> = [];
+
+  const engine = createPoseEngine({
+    resolveAsset: (p) => `./${p}`,
+    loadVisionModule: async () => ({
+      FilesetResolver: { forVisionTasks: async () => ({}) },
+      PoseLandmarker: {
+        createFromOptions: async () => {
+          seq += 1;
+          const id = seq;
+          await new Promise((r) => setTimeout(r, id === 1 ? 25 : 5));
+          const inst = {
+            id,
+            detect: () => ({ landmarks: [], worldLandmarks: [] }),
+            detectForVideo: () => ({ landmarks: [], worldLandmarks: [] }),
+            close: () => {
+              closedCount += 1;
+            },
+          };
+          instances.push(inst);
+          return inst;
+        },
+      },
+    }),
+  });
+
+  const firstInit = engine.init('IMAGE');
+  await new Promise((r) => setTimeout(r, 5));
+  engine.dispose();
+  const secondInit = engine.init('IMAGE');
+
+  const active = await secondInit;
+  assert.equal((active as unknown as { id: number }).id, 2);
+  await assert.rejects(firstInit, /已被释放/);
+  assert.equal(closedCount, 1);
+
+  engine.dispose();
+  assert.equal(closedCount, 2);
+});
+
+test('renderPoseToCanvas 在未检测到人体时跳过骨架与角度并显示提示文案', () => {
+  const calls: string[] = [];
+  const fakeCtx = {
+    save: () => calls.push('save'),
+    restore: () => calls.push('restore'),
+    clearRect: () => calls.push('clearRect'),
+    drawImage: () => calls.push('drawImage'),
+    beginPath: () => calls.push('beginPath'),
+    closePath: () => calls.push('closePath'),
+    moveTo: () => calls.push('moveTo'),
+    lineTo: () => calls.push('lineTo'),
+    arc: () => calls.push('arc'),
+    roundRect: () => calls.push('roundRect'),
+    fillRect: () => calls.push('fillRect'),
+    stroke: () => calls.push('stroke'),
+    fill: () => calls.push('fill'),
+    fillText: (t: string) => calls.push(`text:${t}`),
+    setLineDash: () => calls.push('setLineDash'),
+    measureText: (t: string) => ({ width: t.length * 8 }),
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 1,
+    lineCap: 'round',
+    lineJoin: 'round',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+  };
+  const fakeCanvas = {
+    width: 0,
+    height: 0,
+    getContext: (id: string) => (id === '2d' ? fakeCtx : null),
+  } as unknown as HTMLCanvasElement;
+
+  const emptyReport = analyzePoseMetrics([], [], 'GENERAL', 400 / 800);
+  renderPoseToCanvas(
+    fakeCanvas,
+    {} as CanvasImageSource,
+    400,
+    800,
+    {
+      detected: false,
+      landmarks: [],
+      worldLandmarks: [],
+      delegate: 'CPU',
+      inferenceMs: Number.NaN,
+      visibleCount: 0,
+      avgVisibility: 0,
+      sourceWidth: 400,
+      sourceHeight: 800,
+    },
+    emptyReport
+  );
+
+  assert.equal(fakeCanvas.width, 400);
+  assert.equal(fakeCanvas.height, 800);
+  assert.ok(calls.includes('drawImage'));
+  assert.equal(calls.includes('arc'), false);
+  assert.equal(calls.includes('lineTo'), false);
+  assert.ok(calls.some((c) => c.startsWith('text:') && c.includes('未检测到完整人体关键点')));
+});

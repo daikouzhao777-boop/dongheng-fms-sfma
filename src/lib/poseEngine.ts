@@ -124,14 +124,14 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
       return landmarker;
     }
 
-    if (pendingInit) {
+    while (pendingInit) {
       if (pendingMode === mode) {
         return pendingInit;
       }
       try {
         await pendingInit;
       } catch {
-        // 前序初始化失败时继续按新模式重新初始化
+        // 前序初始化失败或已释放时继续按新模式重新初始化
       }
       if (landmarker && activeMode === mode) {
         return landmarker;
@@ -144,12 +144,16 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
     }
 
     pendingMode = mode;
-    pendingInit = (async () => {
+    const currentPromise = (async () => {
       const visionModule = await loadVisionModule();
       if (!cachedVision) {
         cachedVision = await visionModule.FilesetResolver.forVisionTasks(
           resolveAsset('mediapipe/wasm')
         );
+      }
+
+      if (startEpoch !== disposeEpoch) {
+        throw new Error('姿态引擎在初始化完成前已被释放');
       }
 
       const modelAssetPath = resolveAsset('mediapipe/pose_landmarker_lite.task');
@@ -158,6 +162,10 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
 
       let lastError: unknown = null;
       for (const delegate of delegateOrder) {
+        if (startEpoch !== disposeEpoch) {
+          lastError = new Error('姿态引擎在初始化完成前已被释放');
+          break;
+        }
         try {
           const instance = await visionModule.PoseLandmarker.createFromOptions(cachedVision, {
             baseOptions: {
@@ -177,7 +185,8 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
             } catch {
               // 已在初始化期间释放
             }
-            throw new Error('姿态引擎在初始化完成前已被释放');
+            lastError = new Error('姿态引擎在初始化完成前已被释放');
+            break;
           }
 
           landmarker = instance;
@@ -189,6 +198,9 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
           return instance;
         } catch (err) {
           lastError = err;
+          if (startEpoch !== disposeEpoch) {
+            break;
+          }
         }
       }
 
@@ -196,11 +208,14 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
         ? lastError
         : new Error('MediaPipe 姿态模型初始化失败');
     })().finally(() => {
-      pendingInit = null;
-      pendingMode = null;
+      if (pendingInit === currentPromise) {
+        pendingInit = null;
+        pendingMode = null;
+      }
     });
 
-    return pendingInit;
+    pendingInit = currentPromise;
+    return currentPromise;
   }
 
   function buildDetectionOutput(
@@ -212,13 +227,17 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
     const landmarks = Array.isArray(raw?.landmarks?.[0]) ? raw.landmarks[0] : [];
     const worldLandmarks = Array.isArray(raw?.worldLandmarks?.[0]) ? raw.worldLandmarks[0] : [];
     const { visibleCount, avgVisibility } = summarizeLandmarks(landmarks);
+    const safeInferenceMs =
+      typeof inferenceMs === 'number' && Number.isFinite(inferenceMs)
+        ? Math.max(0, Math.round(inferenceMs * 10) / 10)
+        : 0;
 
     return {
       detected: landmarks.length > 0,
       landmarks,
       worldLandmarks,
       delegate: activeDelegate,
-      inferenceMs: Math.max(0, Math.round(inferenceMs * 10) / 10),
+      inferenceMs: safeInferenceMs,
       visibleCount,
       avgVisibility,
       sourceWidth: normalizeDim(sourceWidth),
@@ -264,6 +283,8 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
 
   function dispose(): void {
     disposeEpoch += 1;
+    pendingInit = null;
+    pendingMode = null;
     closeCurrentLandmarker();
   }
 

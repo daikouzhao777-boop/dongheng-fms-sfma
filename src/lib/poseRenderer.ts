@@ -306,6 +306,9 @@ function drawAngleArcs(
   maxBottomY: number
 ): void {
   for (const arc of angleArcs) {
+    if (!Number.isFinite(arc.angleDeg)) {
+      continue;
+    }
     const pa = landmarks[arc.a];
     const pb = landmarks[arc.b];
     const pc = landmarks[arc.c];
@@ -409,6 +412,7 @@ function drawWatermarkBar(
   ctx.textBaseline = 'middle';
 
   const rightText = '动衡 · AI 辅助测量参考';
+  const rightTextWidth = ctx.measureText(rightText).width;
   ctx.fillStyle = '#2FD3C5';
   ctx.textAlign = 'right';
   ctx.fillText(rightText, width - padX, centerY);
@@ -425,9 +429,21 @@ function drawWatermarkBar(
     ? `${report.presetTitle} · ${metricSummary}`
     : report.presetTitle;
 
-  ctx.fillStyle = '#F8FAFC';
-  ctx.textAlign = 'left';
-  ctx.fillText(leftText, padX, centerY);
+  const maxLeftWidth = Math.max(0, width - padX * 2 - rightTextWidth - Math.round(16 * scale));
+  if (maxLeftWidth > 0) {
+    let clippedLeft = leftText;
+    if (ctx.measureText(clippedLeft).width > maxLeftWidth) {
+      while (clippedLeft.length > 1 && ctx.measureText(`${clippedLeft}…`).width > maxLeftWidth) {
+        clippedLeft = clippedLeft.slice(0, -1);
+      }
+      clippedLeft = clippedLeft.length > 0 ? `${clippedLeft}…` : '';
+    }
+    if (clippedLeft) {
+      ctx.fillStyle = '#F8FAFC';
+      ctx.textAlign = 'left';
+      ctx.fillText(clippedLeft, padX, centerY, maxLeftWidth);
+    }
+  }
   ctx.restore();
 }
 
