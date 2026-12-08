@@ -14,6 +14,10 @@ export interface PoseOverlayOptions {
   showReferenceLines: boolean;
   colorByConfidence: boolean;
   showWatermark: boolean;
+  /** 可选描边动画进度 [0..1]，默认 1 为全量绘制；用于 0ms 首屏骨骼沿脊柱点亮 */
+  revealProgress?: number;
+  /** 允许仅绘制透明图层叠加在原图之上（零重绘底图） */
+  transparentBackdrop?: boolean;
 }
 
 export const DEFAULT_POSE_OVERLAY_OPTIONS: PoseOverlayOptions = {
@@ -22,27 +26,31 @@ export const DEFAULT_POSE_OVERLAY_OPTIONS: PoseOverlayOptions = {
   showReferenceLines: true,
   colorByConfidence: true,
   showWatermark: true,
+  revealProgress: 1,
+  transparentBackdrop: false,
 };
 
 /**
  * MediaPipe 33 点标准骨架连接对（内置常量，避免在渲染模块引入 @mediapipe/tasks-vision）
  */
 export const POSE_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
-  // 面部简线
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 7],
-  [0, 4],
-  [4, 5],
-  [5, 6],
-  [6, 8],
-  [9, 10],
-  // 躯干框
+  // 躯干中轴框（最先点亮）
   [11, 12],
   [11, 23],
   [12, 24],
   [23, 24],
+  // 左下肢
+  [23, 25],
+  [25, 27],
+  [27, 29],
+  [27, 31],
+  [29, 31],
+  // 右下肢
+  [24, 26],
+  [26, 28],
+  [28, 30],
+  [28, 32],
+  [30, 32],
   // 左上肢
   [11, 13],
   [13, 15],
@@ -57,21 +65,27 @@ export const POSE_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
   [16, 20],
   [16, 22],
   [18, 20],
-  // 左下肢
-  [23, 25],
-  [25, 27],
-  [27, 29],
-  [27, 31],
-  [29, 31],
-  // 右下肢
-  [24, 26],
-  [26, 28],
-  [28, 30],
-  [28, 32],
-  [30, 32],
+  // 面部简线
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 7],
+  [0, 4],
+  [4, 5],
+  [5, 6],
+  [6, 8],
+  [9, 10],
 ];
 
+const CORE_RETICLE_JOINTS = new Set<number>([11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]);
 const EXPORT_QUALITIES = [0.84, 0.72, 0.6];
+
+interface LabelBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export function computeExportDimensions(
   srcWidth: number,
@@ -118,15 +132,72 @@ function getVisibility(pt: NormalizedPoint): number {
 }
 
 function getConfidenceColor(vis: number): string {
-  if (vis >= 0.75) return '#22C55E';
+  if (vis >= 0.75) return '#2FD3C5';
   if (vis >= POSE_VISIBILITY_THRESHOLD) return '#F59E0B';
   return '#94A3B8';
 }
 
 function getStatusColor(status: PoseMetricStatus): string {
-  if (status === 'good') return '#22C55E';
+  if (status === 'good') return '#2FD3C5';
   if (status === 'attention') return '#F59E0B';
   return '#94A3B8';
+}
+
+function boxesOverlap(a: LabelBox, b: LabelBox, pad = 4): boolean {
+  return (
+    Math.abs(a.x - b.x) * 2 < a.w + b.w + pad &&
+    Math.abs(a.y - b.y) * 2 < a.h + b.h + pad
+  );
+}
+
+function resolveNonOverlappingBox(
+  cx: number,
+  cy: number,
+  boxW: number,
+  boxH: number,
+  scale: number,
+  canvasWidth: number,
+  maxBottomY: number,
+  placedBoxes?: LabelBox[]
+): { x: number; y: number } {
+  const margin = 8 * scale;
+  const clamp = (rawX: number, rawY: number) => ({
+    x: Math.max(margin + boxW / 2, Math.min(canvasWidth - margin - boxW / 2, rawX)),
+    y: Math.max(margin + boxH / 2, Math.min(maxBottomY - margin - boxH / 2, rawY)),
+  });
+
+  const base = clamp(cx, cy);
+  if (!placedBoxes || placedBoxes.length === 0) {
+    placedBoxes?.push({ x: base.x, y: base.y, w: boxW, h: boxH });
+    return base;
+  }
+
+  const stepY = boxH + 6 * scale;
+  const stepX = boxW * 0.42 + 8 * scale;
+  const offsets: Array<[number, number]> = [
+    [0, 0],
+    [0, -stepY],
+    [0, stepY],
+    [stepX, 0],
+    [-stepX, 0],
+    [stepX, -stepY],
+    [-stepX, -stepY],
+    [0, -stepY * 2],
+    [0, stepY * 2],
+  ];
+
+  for (const [dx, dy] of offsets) {
+    const candidate = clamp(cx + dx, cy + dy);
+    const box: LabelBox = { x: candidate.x, y: candidate.y, w: boxW, h: boxH };
+    const collides = placedBoxes.some((existing) => boxesOverlap(existing, box, 4 * scale));
+    if (!collides) {
+      placedBoxes.push(box);
+      return candidate;
+    }
+  }
+
+  placedBoxes.push({ x: base.x, y: base.y, w: boxW, h: boxH });
+  return base;
 }
 
 function drawRoundedPill(
@@ -137,28 +208,32 @@ function drawRoundedPill(
   borderColor: string,
   scale: number,
   canvasWidth: number,
-  maxBottomY: number
+  maxBottomY: number,
+  placedBoxes?: LabelBox[]
 ): void {
-  const fontSize = Math.round(13 * scale);
-  const padX = 8 * scale;
+  const fontSize = Math.round(12.5 * scale);
+  const padX = 8.5 * scale;
   const padY = 4 * scale;
   const radius = 8 * scale;
 
   ctx.save();
-  ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.font = `600 ${fontSize}px "SF Pro Display", "PingFang SC", "Microsoft YaHei", monospace`;
   const textWidth = ctx.measureText(text).width;
   const boxW = textWidth + padX * 2;
   const boxH = fontSize + padY * 2;
 
-  const margin = 8 * scale;
-  const clampedX = Math.max(
-    margin + boxW / 2,
-    Math.min(canvasWidth - margin - boxW / 2, cx)
+  const resolved = resolveNonOverlappingBox(
+    cx,
+    cy,
+    boxW,
+    boxH,
+    scale,
+    canvasWidth,
+    maxBottomY,
+    placedBoxes
   );
-  const clampedY = Math.max(
-    margin + boxH / 2,
-    Math.min(maxBottomY - margin - boxH / 2, cy)
-  );
+  const clampedX = resolved.x;
+  const clampedY = resolved.y;
 
   const left = clampedX - boxW / 2;
   const top = clampedY - boxH / 2;
@@ -169,13 +244,13 @@ function drawRoundedPill(
   } else {
     ctx.rect(left, top, boxW, boxH);
   }
-  ctx.fillStyle = 'rgba(15, 35, 34, 0.88)';
+  ctx.fillStyle = 'rgba(8, 19, 19, 0.90)';
   ctx.fill();
-  ctx.lineWidth = Math.max(1.2, 1.5 * scale);
+  ctx.lineWidth = Math.max(1.2, 1.4 * scale);
   ctx.strokeStyle = borderColor;
   ctx.stroke();
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#F8FAFC';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, clampedX, clampedY);
@@ -188,7 +263,8 @@ function drawReferenceLines(
   width: number,
   height: number,
   scale: number,
-  maxBottomY: number
+  maxBottomY: number,
+  placedBoxes: LabelBox[]
 ): void {
   for (const line of lines) {
     if (
@@ -212,9 +288,10 @@ function drawReferenceLines(
           : '#2FD3C5';
 
     ctx.save();
-    ctx.setLineDash([6 * scale, 5 * scale]);
+    ctx.setLineDash([5 * scale, 4 * scale]);
     ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1.5, 2 * scale);
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = Math.max(1.3, 1.8 * scale);
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
@@ -228,9 +305,10 @@ function drawReferenceLines(
         (y1 + y2) / 2 - 14 * scale,
         line.label,
         color,
-        scale * 0.88,
+        scale * 0.86,
         width,
-        maxBottomY
+        maxBottomY,
+        placedBoxes
       );
     }
   }
@@ -242,27 +320,69 @@ function drawSkeleton(
   width: number,
   height: number,
   scale: number,
-  colorByConfidence: boolean
+  colorByConfidence: boolean,
+  revealProgress: number
 ): void {
+  const clampedReveal = Math.max(0, Math.min(1, revealProgress));
+  const totalEdges = POSE_CONNECTIONS.length;
+  const visibleEdges = Math.ceil(totalEdges * clampedReveal);
+
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(2, 3 * scale);
 
-  for (const [i, j] of POSE_CONNECTIONS) {
+  for (let idx = 0; idx < visibleEdges; idx += 1) {
+    const [i, j] = POSE_CONNECTIONS[idx];
     const a = landmarks[i];
     const b = landmarks[j];
     if (!isVisiblePoint(a) || !isVisiblePoint(b)) {
       continue;
     }
-    const edgeColor = colorByConfidence
-      ? getConfidenceColor(Math.min(getVisibility(a), getVisibility(b)))
-      : '#2FD3C5';
+    const minVis = Math.min(getVisibility(a), getVisibility(b));
+    const edgeColor = colorByConfidence ? getConfidenceColor(minVis) : '#2FD3C5';
+    const x1 = a.x * width;
+    const y1 = a.y * height;
+    const x2 = b.x * width;
+    const y2 = b.y * height;
+
+    // 分段点亮末段渐入比例
+    const edgeFrac =
+      idx === visibleEdges - 1 && clampedReveal < 1
+        ? Math.max(0.1, (clampedReveal * totalEdges) - idx)
+        : 1;
+    const ex = x1 + (x2 - x1) * edgeFrac;
+    const ey = y1 + (y2 - y1) * edgeFrac;
+
+    // 外层光学柔光描边
+    if (minVis >= 0.65) {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = Math.max(5, 7 * scale);
+      ctx.strokeStyle = edgeColor;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 内层核心骨架线（中低置信度自动虚线淡化）
+    ctx.save();
+    if (minVis < 0.65) {
+      ctx.globalAlpha = 0.72;
+      ctx.setLineDash([4 * scale, 4 * scale]);
+      ctx.lineWidth = Math.max(1.6, 2.1 * scale);
+    } else {
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(2.1, 2.9 * scale);
+    }
     ctx.strokeStyle = edgeColor;
     ctx.beginPath();
-    ctx.moveTo(a.x * width, a.y * height);
-    ctx.lineTo(b.x * width, b.y * height);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(ex, ey);
     ctx.stroke();
+    ctx.restore();
   }
 
   for (let i = 0; i < landmarks.length; i += 1) {
@@ -274,22 +394,47 @@ function drawSkeleton(
     if (!colorByConfidence && vis < POSE_VISIBILITY_THRESHOLD) {
       continue;
     }
+    if (clampedReveal < 0.35 && !CORE_RETICLE_JOINTS.has(i)) {
+      continue;
+    }
+
     const px = pt.x * width;
     const py = pt.y * height;
     const isLow = vis < POSE_VISIBILITY_THRESHOLD;
-    const radius = isLow ? Math.max(2.5, 3.2 * scale) : Math.max(3.5, 4.8 * scale);
+    const isCore = CORE_RETICLE_JOINTS.has(i);
+    const nodeColor = colorByConfidence ? getConfidenceColor(vis) : '#2FD3C5';
+    const radius = isLow ? Math.max(2.3, 3 * scale) : isCore ? Math.max(3.6, 4.8 * scale) : Math.max(2.6, 3.4 * scale);
 
     ctx.save();
     if (isLow) {
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.5;
     }
+
+    // 大关节绘制精密光学靶心环
+    if (isCore && !isLow) {
+      ctx.beginPath();
+      ctx.arc(px, py, radius + 3.4 * scale, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      ctx.strokeStyle = nodeColor;
+      ctx.globalAlpha = 0.55;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
     ctx.beginPath();
     ctx.arc(px, py, radius, 0, Math.PI * 2);
-    ctx.fillStyle = colorByConfidence ? getConfidenceColor(vis) : '#176C6B';
+    ctx.fillStyle = '#081313';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.2, 1.8 * scale);
-    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(1.5, 2 * scale);
+    ctx.strokeStyle = nodeColor;
     ctx.stroke();
+
+    if (isCore && !isLow) {
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(1.4, 2 * scale), 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -303,7 +448,8 @@ function drawAngleArcs(
   width: number,
   height: number,
   scale: number,
-  maxBottomY: number
+  maxBottomY: number,
+  placedBoxes: LabelBox[]
 ): void {
   for (const arc of angleArcs) {
     if (!Number.isFinite(arc.angleDeg)) {
@@ -339,17 +485,39 @@ function drawAngleArcs(
     while (delta > Math.PI) delta -= Math.PI * 2;
     while (delta < -Math.PI) delta += Math.PI * 2;
 
-    const arcRadius = Math.max(18, Math.min(34 * scale, Math.min(lenA, lenC) * 0.45));
+    const arcRadius = Math.max(20, Math.min(38 * scale, Math.min(lenA, lenC) * 0.46));
     const color = getStatusColor(arc.status);
 
     ctx.save();
+    // 扇形测量填充
     ctx.beginPath();
     ctx.moveTo(bx, by);
     ctx.arc(bx, by, arcRadius, startAngle, startAngle + delta, delta < 0);
     ctx.closePath();
-    ctx.fillStyle = arc.status === 'good' ? 'rgba(34, 197, 94, 0.22)' : 'rgba(245, 158, 11, 0.24)';
+    ctx.fillStyle =
+      arc.status === 'good' ? 'rgba(47, 211, 197, 0.18)' : 'rgba(245, 158, 11, 0.22)';
     ctx.fill();
 
+    // 精密量角器每 15° 刻度短线
+    const degSpan = Math.abs((delta * 180) / Math.PI);
+    const tickCount = Math.min(12, Math.floor(degSpan / 15));
+    if (tickCount >= 1) {
+      const sign = delta >= 0 ? 1 : -1;
+      ctx.lineWidth = Math.max(1, 1.15 * scale);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.7;
+      for (let t = 1; t <= tickCount; t += 1) {
+        const theta = startAngle + sign * ((t * 15 * Math.PI) / 180);
+        const innerR = arcRadius * 0.78;
+        ctx.beginPath();
+        ctx.moveTo(bx + Math.cos(theta) * innerR, by + Math.sin(theta) * innerR);
+        ctx.lineTo(bx + Math.cos(theta) * arcRadius, by + Math.sin(theta) * arcRadius);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 量角器主外弧线
     ctx.beginPath();
     ctx.arc(bx, by, arcRadius, startAngle, startAngle + delta, delta < 0);
     ctx.lineWidth = Math.max(1.8, 2.4 * scale);
@@ -357,7 +525,7 @@ function drawAngleArcs(
     ctx.stroke();
     ctx.restore();
 
-    // 沿角平分线向外偏移胶囊标签，避免遮挡关节顶点
+    // 沿角平分线向外偏移胶囊标签，并自动防碰撞避让
     const uAx = vAx / lenA;
     const uAy = vAy / lenA;
     const uCx = vCx / lenC;
@@ -370,7 +538,7 @@ function drawAngleArcs(
       bisY = uAx;
       bisLen = Math.hypot(bisX, bisY) || 1;
     }
-    const offset = Math.max(36, 48 * scale);
+    const offset = Math.max(38, 50 * scale);
     const labelX = bx + (bisX / bisLen) * offset;
     const labelY = by + (bisY / bisLen) * offset;
     const degText = Number.isInteger(arc.angleDeg)
@@ -385,7 +553,8 @@ function drawAngleArcs(
       color,
       scale,
       width,
-      maxBottomY
+      maxBottomY,
+      placedBoxes
     );
   }
 }
@@ -401,8 +570,12 @@ function drawWatermarkBar(
 ): void {
   const top = height - barHeight;
   ctx.save();
-  ctx.fillStyle = 'rgba(15, 35, 34, 0.84)';
+  ctx.fillStyle = 'rgba(8, 19, 19, 0.90)';
   ctx.fillRect(0, top, width, barHeight);
+
+  // 顶部 1px 青玉高光线
+  ctx.fillStyle = 'rgba(47, 211, 197, 0.45)';
+  ctx.fillRect(0, top, width, Math.max(1, scale));
 
   const fontSize = Math.round(Math.max(11, 13 * scale));
   const padX = Math.round(14 * scale);
@@ -449,7 +622,7 @@ function drawWatermarkBar(
 
 export function renderPoseToCanvas(
   canvas: HTMLCanvasElement,
-  source: CanvasImageSource,
+  source: CanvasImageSource | null,
   sourceWidth: number,
   sourceHeight: number,
   detection: PoseDetectionOutput,
@@ -462,8 +635,8 @@ export function renderPoseToCanvas(
   };
 
   const { width, height } = computeExportDimensions(sourceWidth, sourceHeight, 1600);
-  canvas.width = width;
-  canvas.height = height;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
@@ -471,7 +644,9 @@ export function renderPoseToCanvas(
   }
 
   ctx.clearRect(0, 0, width, height);
-  ctx.drawImage(source, 0, 0, width, height);
+  if (!opts.transparentBackdrop && source) {
+    ctx.drawImage(source, 0, 0, width, height);
+  }
 
   const scale = Math.max(0.75, Math.min(2.0, Math.min(width, height) / 720));
   const barHeight = opts.showWatermark
@@ -479,15 +654,28 @@ export function renderPoseToCanvas(
     : 0;
   const maxBottomY = height - barHeight;
   const hasPose = detection.detected && detection.landmarks.length >= 33;
+  const placedBoxes: LabelBox[] = [];
+  const reveal =
+    typeof opts.revealProgress === 'number' && Number.isFinite(opts.revealProgress)
+      ? Math.max(0, Math.min(1, opts.revealProgress))
+      : 1;
 
   if (hasPose) {
-    if (opts.showReferenceLines && report.referenceLines.length > 0) {
-      drawReferenceLines(ctx, report.referenceLines, width, height, scale, maxBottomY);
+    if (opts.showReferenceLines && report.referenceLines.length > 0 && reveal >= 0.45) {
+      drawReferenceLines(ctx, report.referenceLines, width, height, scale, maxBottomY, placedBoxes);
     }
     if (opts.showSkeleton) {
-      drawSkeleton(ctx, detection.landmarks, width, height, scale, opts.colorByConfidence);
+      drawSkeleton(
+        ctx,
+        detection.landmarks,
+        width,
+        height,
+        scale,
+        opts.colorByConfidence,
+        reveal
+      );
     }
-    if (opts.showAngles && report.angleArcs.length > 0) {
+    if (opts.showAngles && report.angleArcs.length > 0 && reveal >= 0.7) {
       drawAngleArcs(
         ctx,
         detection.landmarks,
@@ -495,7 +683,8 @@ export function renderPoseToCanvas(
         width,
         height,
         scale,
-        maxBottomY
+        maxBottomY,
+        placedBoxes
       );
     }
   }

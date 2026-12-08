@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
-import { Activity, ArrowRight, CheckCircle2, Lock, ScanLine, Sparkles, User } from 'lucide-react';
-import { api, IS_STATIC_DEMO, setAuthSession } from '../lib/api';
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Lock, User } from 'lucide-react';
+import { BottomSheet } from '../components/BottomSheet';
+import { LiveCanvasCurtain } from '../components/LiveCanvasCurtain';
 import { PreviewSwitchPill, usePhonePreview } from '../components/PhonePreviewShell';
+import { HERO_DEEP_SQUAT_IMAGE_PATH, HERO_DEEP_SQUAT_PRESET } from '../data/poseHeroPreset';
+import { api, IS_STATIC_DEMO, setAuthSession } from '../lib/api';
+import { assetUrl } from '../lib/assetUrl';
+import { poseEngine } from '../lib/poseEngine';
+import { analyzePoseMetrics } from '../lib/poseMetrics';
 import type { Coach } from '../types';
 
 interface Props {
@@ -9,12 +15,49 @@ interface Props {
   onOpenPoseLab?: () => void;
 }
 
+const MINIMAL_OVERLAY_OPTIONS = {
+  showSkeleton: true,
+  showAngles: true,
+  showReferenceLines: false,
+  colorByConfidence: true,
+  showWatermark: false,
+} as const;
+
 export const LoginPage: React.FC<Props> = ({ onSuccess, onOpenPoseLab }) => {
   const { isMobileUi, isFramedDesktop } = usePhonePreview();
   const [username, setUsername] = useState('coach');
   const [password, setPassword] = useState('123456');
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [error, setError] = useState('');
+
+  const heroImageUrl = useMemo(() => assetUrl(HERO_DEEP_SQUAT_IMAGE_PATH), []);
+  const heroReport = useMemo(
+    () =>
+      analyzePoseMetrics(
+        HERO_DEEP_SQUAT_PRESET.landmarks,
+        HERO_DEEP_SQUAT_PRESET.worldLandmarks,
+        'DEEP_SQUAT',
+        1
+      ),
+    []
+  );
+
+  const handleOneClickDemo = async () => {
+    setError('');
+    setDemoLoading(true);
+    try {
+      const res = await api.login('coach', '123456');
+      setAuthSession(res.token, res.coach);
+      onSuccess(res.coach);
+    } catch (err: any) {
+      setAccountSheetOpen(true);
+      setError(err?.message || '快捷登录未完成，请确认或使用账密登录');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,6 +66,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, onOpenPoseLab }) => {
     try {
       const res = await api.login(username, password);
       setAuthSession(res.token, res.coach);
+      setAccountSheetOpen(false);
       onSuccess(res.coach);
     } catch (err: any) {
       setError(err?.message || '登录失败，请检查账号密码');
@@ -31,154 +75,252 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, onOpenPoseLab }) => {
     }
   };
 
-  const fillDemo = () => {
-    setUsername('coach');
-    setPassword('123456');
-    setError('');
+  const prewarmPoseExperience = () => {
+    void import('./PoseLabPage');
+    poseEngine.prewarm('IMAGE');
   };
 
-  return (
-    <div
-      className={`flex items-center justify-center bg-[#eef3f2] ${
-        isFramedDesktop ? 'min-h-full p-4' : 'min-h-[100dvh] p-4'
-      }`}
+  const accountSheet = (
+    <BottomSheet
+      open={accountSheetOpen}
+      onClose={() => {
+        if (!loading) {
+          setAccountSheetOpen(false);
+          setError('');
+        }
+      }}
+      title="教练账号登录"
+      subtitle="默认演示账号：coach / 123456"
     >
-      <div
-        className={`grid w-full overflow-hidden rounded-[26px] border border-[#102626]/10 bg-[#fafdfc] shadow-[0_32px_70px_-42px_rgba(15,35,34,0.32)] ${
-          isMobileUi ? 'max-w-md grid-cols-1' : 'max-w-4xl md:grid-cols-5'
-        }`}
-      >
-        <div
-          className={`studio-dark-hero flex flex-col justify-between text-white ${
-            isMobileUi ? 'p-5' : 'p-8 md:col-span-2'
-          }`}
-        >
-          <div>
-            <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/12">
-              <Activity className="h-5 w-5 text-[#2FD3C5]" />
-            </div>
-            <h1 className={`font-bold tracking-tight ${isMobileUi ? 'mt-3 text-xl' : 'mt-5 text-2xl'}`}>
-              动衡评估平台
-            </h1>
-            <p className={`mt-1.5 leading-relaxed text-teal-100/85 ${isMobileUi ? 'text-xs' : 'text-sm'}`}>
-              专为健身教练与体能康复工作室打造的 FMS + SFMA 一体化动作筛查与诊断工作台。
-            </p>
+      <form onSubmit={handleSubmit} className="space-y-3.5 pb-1">
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[#3a4b4a]">教练账号</label>
+          <div className="relative">
+            <User className="absolute left-3.5 top-3 h-4 w-4 text-[#647877]" />
+            <input
+              type="text"
+              aria-label="教练账号"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="请输入账号（演示：coach）"
+              className="w-full rounded-2xl border border-[#102626]/12 bg-[#f1f5f4] py-2.5 pl-10 pr-4 text-sm text-[#0f2322] outline-none transition focus:border-[#176C6B] focus:bg-white"
+              required
+            />
           </div>
-
-          {!isMobileUi && (
-            <ul className="mt-8 space-y-3 text-sm text-teal-50/95">
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2FD3C5]" />
-                <span>7 维动态雷达图实时对比历史复测提升</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2FD3C5]" />
-                <span>正背面人体热力模型直观定位疼痛与障碍区</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2FD3C5]" />
-                <span>FMS 完测后按需转入 SFMA Breakouts 拆解树</span>
-              </li>
-            </ul>
-          )}
         </div>
 
-        <div className={isMobileUi ? 'p-5' : 'p-8 sm:p-10 md:col-span-3'}>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-[#0f2322] sm:text-xl">教练工作台登录</h2>
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[#3a4b4a]">登录密码</label>
+          <div className="relative">
+            <Lock className="absolute left-3.5 top-3 h-4 w-4 text-[#647877]" />
+            <input
+              type="password"
+              aria-label="登录密码"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="请输入密码（演示：123456）"
+              className="w-full rounded-2xl border border-[#102626]/12 bg-[#f1f5f4] py-2.5 pl-10 pr-4 text-sm text-[#0f2322] outline-none transition focus:border-[#176C6B] focus:bg-white"
+              required
+            />
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="pressable flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0f2322] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#176C6B] disabled:opacity-60"
+        >
+          {loading ? '正在验证...' : '登录工作台'}
+          <ArrowRight className="h-4 w-4" />
+        </button>
+
+        <p className="text-center text-[11px] leading-relaxed text-[#647877]">
+          {IS_STATIC_DEMO
+            ? '纯前端在线演示模式，新增评估与修改均保存在本机浏览器。'
+            : '当前已连接本地 SQLite 工作室服务。'}
+        </p>
+      </form>
+    </BottomSheet>
+  );
+
+  if (isMobileUi) {
+    return (
+      <div
+        className={`flex flex-col justify-between bg-[#eef3f2] px-6 text-[#0f2322] ${
+          isFramedDesktop ? 'min-h-full py-5' : 'min-h-[100dvh] py-6'
+        }`}
+      >
+        {/* 顶部极简字标 */}
+        <header className="flex items-center justify-between pt-1">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[18px] font-bold tracking-tight text-[#0f2322]">动衡</span>
+            <span className="text-[11px] font-medium tracking-wider text-[#647877]">FMS · SFMA</span>
+          </div>
+        </header>
+
+        {/* 中央无界影棚互动视觉 + 极简标题 */}
+        <div className="my-auto flex flex-col items-center py-3">
+          <div className="w-full max-w-[300px]">
+            <LiveCanvasCurtain
+              variant="minimal"
+              imageFit="cover"
+              hideLabels
+              imageSrc={heroImageUrl}
+              sourceWidth={1024}
+              sourceHeight={1024}
+              detection={HERO_DEEP_SQUAT_PRESET}
+              report={heroReport}
+              overlayOptions={MINIMAL_OVERLAY_OPTIONS}
+              title="过顶深蹲姿态对比"
+              aspectClassName="aspect-square"
+              initialPercent={52}
+              animateReveal
+            />
+          </div>
+
+          <div className="mt-6 space-y-1.5 text-center">
+            <h1 className="text-[22px] font-bold tracking-tight text-[#0f2322]">
+              动作筛查与姿态评估
+            </h1>
+            <p className="text-xs tracking-wide text-[#647877]">
+              专业临床评估 · 端侧实时骨骼测量
+            </p>
+          </div>
+        </div>
+
+        {/* 底部极简拇指行动区 */}
+        <div className="space-y-2.5 pb-1">
+          <button
+            type="button"
+            disabled={demoLoading}
+            onClick={() => void handleOneClickDemo()}
+            className="pressable flex w-full items-center justify-center rounded-2xl bg-[#0f2322] px-5 py-3.5 text-sm font-semibold text-[#fafdfc] shadow-[0_14px_28px_-16px_rgba(15,35,34,0.45)] transition hover:bg-[#176C6B] disabled:opacity-60"
+          >
+            {demoLoading ? '正在进入工作台...' : '进入教练工作台'}
+          </button>
+
+          {onOpenPoseLab && (
             <button
               type="button"
-              onClick={fillDemo}
-              className="pressable inline-flex items-center gap-1 rounded-full bg-[#176C6B]/10 px-3 py-1 text-xs font-semibold text-[#176C6B] transition hover:bg-[#176C6B]/15"
+              onMouseEnter={prewarmPoseExperience}
+              onFocus={prewarmPoseExperience}
+              onClick={onOpenPoseLab}
+              className="pressable flex w-full items-center justify-center rounded-2xl border border-[#102626]/10 bg-white/85 px-5 py-3.5 text-sm font-semibold text-[#0f2322] transition hover:bg-white"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              演示账号
+              体验 AI 姿态分析
+            </button>
+          )}
+
+          <div className="pt-1 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setAccountSheetOpen(true);
+              }}
+              className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-medium text-[#647877] transition hover:text-[#0f2322]"
+            >
+              使用其他账号登录
             </button>
           </div>
-          <p className="mt-1 text-xs text-[#647877] sm:text-sm">登录后即可管理会员档案、开展现场评测与生成只读报告。</p>
+        </div>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#3a4b4a]">教练账号</label>
-              <div className="relative">
-                <User className="absolute left-3 top-3 h-4 w-4 text-[#647877]" />
-                <input
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="请输入账号（演示：coach）"
-                  className="w-full rounded-xl border border-[#102626]/12 bg-[#f1f5f4] py-2.5 pl-10 pr-4 text-sm text-[#0f2322] outline-none transition focus:border-[#176C6B] focus:bg-white"
-                  required
-                />
-              </div>
+        {accountSheet}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#eef3f2] p-6 sm:p-10">
+      <div className="grid w-full max-w-[940px] grid-cols-12 items-center overflow-hidden rounded-[32px] border border-[#102626]/7 bg-[#f8fbfa] p-6 shadow-[0_32px_80px_-42px_rgba(15,35,34,0.16)] sm:p-8">
+        {/* 左侧：无界影棚画布 */}
+        <div className="col-span-6">
+          <div className="relative mx-auto w-full max-w-[400px]">
+            <LiveCanvasCurtain
+              variant="minimal"
+              imageFit="cover"
+              hideLabels
+              imageSrc={heroImageUrl}
+              sourceWidth={1024}
+              sourceHeight={1024}
+              detection={HERO_DEEP_SQUAT_PRESET}
+              report={heroReport}
+              overlayOptions={MINIMAL_OVERLAY_OPTIONS}
+              title="过顶深蹲姿态对比"
+              aspectClassName="aspect-square"
+              initialPercent={52}
+              animateReveal
+            />
+            <span className="pointer-events-none absolute bottom-3.5 right-3.5 rounded-full bg-white/82 px-2.5 py-1 text-[10px] font-medium text-[#3a4b4a] backdrop-blur-md">
+              拖动对比骨骼
+            </span>
+          </div>
+        </div>
+
+        {/* 右侧：充裕呼吸留白 + 纯净操作 */}
+        <div className="col-span-6 flex flex-col justify-between pl-8 pr-4">
+          <div className="space-y-8">
+            <div className="flex items-baseline gap-2.5">
+              <span className="text-xl font-bold tracking-tight text-[#0f2322]">动衡</span>
+              <span className="text-xs font-medium tracking-wider text-[#647877]">FMS · SFMA</span>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#3a4b4a]">登录密码</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-3 h-4 w-4 text-[#647877]" />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="请输入密码（演示：123456）"
-                  className="w-full rounded-xl border border-[#102626]/12 bg-[#f1f5f4] py-2.5 pl-10 pr-4 text-sm text-[#0f2322] outline-none transition focus:border-[#176C6B] focus:bg-white"
-                  required
-                />
-              </div>
+            <div className="space-y-2.5">
+              <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#0f2322]">
+                动作筛查与姿态评估
+              </h1>
+              <p className="text-sm leading-relaxed text-[#647877]">
+                专业临床评估工作台，搭配端侧实时骨骼与角度测量。
+              </p>
             </div>
 
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#176C6B] px-5 py-3 text-sm font-semibold text-white shadow-[0_8px_22px_-6px_rgba(23,108,107,0.45)] transition hover:bg-[#125655] disabled:opacity-60"
-            >
-              {loading ? '正在登录...' : '进入工作台'}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </form>
-
-          <div className="mt-4 space-y-3">
-            {onOpenPoseLab && (
+            <div className="space-y-3 pt-1">
               <button
                 type="button"
-                onClick={onOpenPoseLab}
-                className="pressable group flex w-full items-center justify-between gap-2 rounded-xl border border-[#176C6B]/25 bg-[#176C6B]/6 px-3.5 py-2.5 text-left transition hover:border-[#176C6B]/45 hover:bg-[#176C6B]/12"
+                disabled={demoLoading}
+                onClick={() => void handleOneClickDemo()}
+                className="pressable flex w-full items-center justify-center rounded-2xl bg-[#0f2322] px-6 py-3.5 text-sm font-semibold text-[#fafdfc] shadow-[0_14px_28px_-16px_rgba(15,35,34,0.45)] transition hover:bg-[#176C6B] disabled:opacity-60"
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#176C6B]/12 text-[#176C6B]">
-                    <ScanLine className="h-4 w-4" />
-                  </span>
-                  <span className={`font-semibold leading-snug text-[#176C6B] ${isMobileUi ? 'text-xs' : 'text-sm'}`}>
-                    免登录体验 AI 姿态分析（MediaPipe）
-                  </span>
-                </span>
-                <ArrowRight className="h-4 w-4 shrink-0 text-[#176C6B] transition-transform group-hover:translate-x-0.5" />
+                {demoLoading ? '正在进入工作台...' : '进入教练工作台'}
               </button>
-            )}
 
-            <div className="rounded-xl border border-[#102626]/8 bg-[#f1f5f4] p-3.5 text-xs text-[#3a4b4a]">
-              <div className="font-bold text-[#0f2322]">演示工作室预置数据</div>
-              <div className="mt-1 leading-relaxed text-[#647877]">
-                账号：<span className="font-mono font-semibold text-[#176C6B]">coach</span> / 密码：
-                <span className="font-mono font-semibold text-[#176C6B]">123456</span>，预置林致远、苏婉清与张浩然档案。
-                {IS_STATIC_DEMO && (
-                  <p className="mt-1.5 font-medium text-[#176C6B]">
-                    当前为 GitHub Pages 纯前端在线演示版，您的新增与修改仅保存在本机浏览器本地存储中。
-                  </p>
-                )}
-              </div>
+              {onOpenPoseLab && (
+                <button
+                  type="button"
+                  onMouseEnter={prewarmPoseExperience}
+                  onFocus={prewarmPoseExperience}
+                  onClick={onOpenPoseLab}
+                  className="pressable flex w-full items-center justify-center rounded-2xl border border-[#102626]/10 bg-white px-6 py-3.5 text-sm font-semibold text-[#0f2322] transition hover:border-[#102626]/20 hover:bg-[#f1f5f4]/60"
+                >
+                  体验 AI 姿态分析
+                </button>
+              )}
             </div>
-            {!isMobileUi && <PreviewSwitchPill />}
+          </div>
+
+          <div className="mt-8 flex items-center justify-between border-t border-[#102626]/6 pt-5">
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setAccountSheetOpen(true);
+              }}
+              className="text-xs font-medium text-[#647877] transition hover:text-[#0f2322]"
+            >
+              使用其他账号登录
+            </button>
+            <PreviewSwitchPill compact />
           </div>
         </div>
       </div>
+
+      {accountSheet}
     </div>
   );
 };

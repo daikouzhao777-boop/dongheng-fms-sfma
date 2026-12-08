@@ -1,21 +1,42 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { clearAuthSession, getStoredCoach, getStoredToken, api } from './lib/api';
 import { Navbar } from './components/Navbar';
-import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { MemberDetailPage } from './pages/MemberDetailPage';
-import { FmsAssessmentPage } from './pages/FmsAssessmentPage';
-import { SfmaAssessmentPage } from './pages/SfmaAssessmentPage';
-import { ReportPage } from './pages/ReportPage';
-import { GuidesPage } from './pages/GuidesPage';
-import { PoseLabPage } from './pages/PoseLabPage';
 import { PhonePreviewProvider, usePhonePreview } from './components/PhonePreviewShell';
 import type { Coach } from './types';
+
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const MemberDetailPage = lazy(() =>
+  import('./pages/MemberDetailPage').then((m) => ({ default: m.MemberDetailPage }))
+);
+const FmsAssessmentPage = lazy(() =>
+  import('./pages/FmsAssessmentPage').then((m) => ({ default: m.FmsAssessmentPage }))
+);
+const SfmaAssessmentPage = lazy(() =>
+  import('./pages/SfmaAssessmentPage').then((m) => ({ default: m.SfmaAssessmentPage }))
+);
+const ReportPage = lazy(() =>
+  import('./pages/ReportPage').then((m) => ({ default: m.ReportPage }))
+);
+const GuidesPage = lazy(() =>
+  import('./pages/GuidesPage').then((m) => ({ default: m.GuidesPage }))
+);
+const PoseLabPage = lazy(() =>
+  import('./pages/PoseLabPage').then((m) => ({ default: m.PoseLabPage }))
+);
 
 function getCurrentRoute() {
   const raw = window.location.hash || '#/';
   return raw.startsWith('#') ? raw.slice(1) : raw;
 }
+
+const PageChunkFallback = () => (
+  <div className="flex min-h-[260px] flex-1 items-center justify-center text-xs font-medium text-[#647877]">
+    正在载入模块...
+  </div>
+);
 
 function AppContent() {
   const { isFramedDesktop, isMobileUi } = usePhonePreview();
@@ -65,27 +86,36 @@ function AppContent() {
 
   const shareMatch = route.match(/^\/share\/([^/]+)$/);
   if (shareMatch) {
+    const shareView = (
+      <Suspense fallback={<PageChunkFallback />}>
+        <ReportPage mode="share" shareToken={shareMatch[1]} />
+      </Suspense>
+    );
     if (isFramedDesktop) {
       return (
         <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-clip bg-[#eef3f2] print:overflow-visible print:bg-white">
-          <ReportPage mode="share" shareToken={shareMatch[1]} />
+          {shareView}
         </div>
       );
     }
-    return <ReportPage mode="share" shareToken={shareMatch[1]} />;
+    return shareView;
   }
 
   const isPoseLab = route === '/pose-lab';
   if (!coach && isPoseLab) {
-    const guestPoseLab = <PoseLabPage isGuest onNavigate={navigate} />;
+    const guestPoseLab = (
+      <Suspense fallback={<PageChunkFallback />}>
+        <PoseLabPage isGuest onNavigate={navigate} />
+      </Suspense>
+    );
     if (isFramedDesktop) {
       return (
-        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-clip bg-[#eef3f2]">
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-clip bg-[#050c0c]">
           {guestPoseLab}
         </div>
       );
     }
-    return <div className="min-h-[100dvh] bg-[#eef3f2]">{guestPoseLab}</div>;
+    return <div className="min-h-[100dvh] bg-[#050c0c]">{guestPoseLab}</div>;
   }
 
   if (checkingAuth) {
@@ -98,13 +128,15 @@ function AppContent() {
 
   if (!coach) {
     const loginView = (
-      <LoginPage
-        onOpenPoseLab={() => navigate('#/pose-lab')}
-        onSuccess={(c) => {
-          setCoach(c);
-          if (route === '/login' || route === '/pose-lab' || !route) navigate('#/');
-        }}
-      />
+      <Suspense fallback={<PageChunkFallback />}>
+        <LoginPage
+          onOpenPoseLab={() => navigate('#/pose-lab')}
+          onSuccess={(c) => {
+            setCoach(c);
+            if (route === '/login' || route === '/pose-lab' || !route) navigate('#/');
+          }}
+        />
+      </Suspense>
     );
     if (isFramedDesktop) {
       return (
@@ -154,11 +186,13 @@ function AppContent() {
     return <DashboardPage onNavigate={navigate} />;
   };
 
+  const wrappedPage = <Suspense fallback={<PageChunkFallback />}>{renderPage()}</Suspense>;
+
   if (isFramedDesktop) {
     return (
       <div className="relative flex min-h-0 flex-1 flex-col bg-[#eef3f2] print:bg-white">
         <main className="no-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-clip pb-[100px] print:overflow-visible print:pb-0">
-          {renderPage()}
+          {wrappedPage}
         </main>
         <Navbar coach={coach} currentRoute={route} onNavigate={navigate} onLogout={handleLogout} />
       </div>
@@ -169,7 +203,7 @@ function AppContent() {
     return (
       <div className="flex min-h-[100dvh] flex-col bg-[#eef3f2] print:bg-white">
         <main className="min-w-0 flex-1 pb-[calc(env(safe-area-inset-bottom)+100px)] print:pb-0">
-          {renderPage()}
+          {wrappedPage}
         </main>
         <Navbar coach={coach} currentRoute={route} onNavigate={navigate} onLogout={handleLogout} />
       </div>
@@ -180,7 +214,7 @@ function AppContent() {
     <div className="min-h-screen lg:p-4 print:p-0">
       <div className="studio-shell mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col overflow-hidden lg:flex-row lg:rounded-[28px]">
         <Navbar coach={coach} currentRoute={route} onNavigate={navigate} onLogout={handleLogout} />
-        <main className="min-w-0 flex-1 overflow-y-auto">{renderPage()}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto">{wrappedPage}</main>
       </div>
     </div>
   );

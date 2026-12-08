@@ -1,8 +1,10 @@
 import { assetUrl } from './assetUrl.ts';
+import { createPoseResultCache } from './poseCache.ts';
 import { POSE_VISIBILITY_THRESHOLD, type NormalizedPoint } from './poseMetrics.ts';
 
 export type PoseDelegate = 'GPU' | 'CPU';
 export type PoseRunningMode = 'IMAGE' | 'VIDEO';
+export type PoseExecutionBackend = 'worker' | 'main' | 'preset';
 
 export interface PoseLandmarkerLike {
   detect: (image: unknown) => {
@@ -24,6 +26,8 @@ export interface PoseDetectionOutput {
   landmarks: NormalizedPoint[];
   worldLandmarks: NormalizedPoint[];
   delegate: PoseDelegate;
+  executionBackend?: PoseExecutionBackend;
+  fromCache?: boolean;
   inferenceMs: number;
   visibleCount: number;
   avgVisibility: number;
@@ -237,6 +241,8 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
       landmarks,
       worldLandmarks,
       delegate: activeDelegate,
+      executionBackend: 'main',
+      fromCache: false,
       inferenceMs: safeInferenceMs,
       visibleCount,
       avgVisibility,
@@ -297,4 +303,349 @@ export function createPoseEngine(deps?: PoseEngineDeps) {
   };
 }
 
-export const poseEngine = createPoseEngine();
+interface WorkerAckMessage {
+  id: number;
+  ok: boolean;
+  type: string;
+  delegate?: PoseDelegate;
+  output?: PoseDetectionOutput;
+  error?: string;
+}
+
+function resolveAbsoluteAssetUrl(relPath: string): string {
+  const rel = assetUrl(relPath);
+  if (typeof window !== 'undefined' && window.location?.href) {
+    try {
+      return new URL(rel, window.location.href).href;
+    } catch {
+      return rel;
+    }
+  }
+  return rel;
+}
+
+function canUsePoseWorker(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof Worker !== 'undefined' &&
+    typeof createImageBitmap === 'function'
+  );
+}
+
+/**
+ * 加速版姿态引擎：
+ * - 支持 Web Worker + ImageBitmap 零拷贝推理，初始化与帧推理不阻塞 UI 线程
+ * - 若宿主环境或浏览器不支持 Worker / Offscreen，自动静默回退并锁定主线程引擎
+ * - 集成 16 槽 LRU 结果缓存与幂等后台预热（prewarm）
+ */
+export function createAcceleratedPoseEngine() {
+  const mainFallback = createPoseEngine();
+  const imageCache = createPoseResultCache<PoseDetectionOutput>(16);
+
+  let worker: Worker | null = null;
+  let workerDisabled = !canUsePoseWorker();
+  let workerDelegate: PoseDelegate = 'GPU';
+  let nextReqId = 1;
+  let prewarmPromise: Promise<void> | null = null;
+  let workerPendingMode: PoseRunningMode | null = null;
+  let workerActiveMode: PoseRunningMode | null = null;
+  let workerInitPromise: Promise<PoseDelegate> | null = null;
+
+  const inflight = new Map<
+    number,
+    {
+      resolve: (msg: WorkerAckMessage) => void;
+      reject: (err: Error) => void;
+    }
+  >();
+
+  function teardownWorker(disablePermanently: boolean): void {
+    if (worker) {
+      try {
+        worker.terminate();
+      } catch {
+        // 忽略 Worker 终止异常
+      }
+      worker = null;
+    }
+    workerActiveMode = null;
+    workerPendingMode = null;
+    workerInitPromise = null;
+    if (disablePermanently) {
+      workerDisabled = true;
+    }
+    for (const [id, pending] of inflight.entries()) {
+      inflight.delete(id);
+      pending.reject(new Error('Pose Worker 已重置'));
+    }
+  }
+
+  function ensureWorker(): Worker {
+    if (workerDisabled) {
+      throw new Error('Worker 已禁用，使用主线程推理');
+    }
+    if (worker) {
+      return worker;
+    }
+    const w = new Worker(new URL('../workers/pose.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    w.addEventListener('message', (event: MessageEvent<WorkerAckMessage>) => {
+      const msg = event.data;
+      if (!msg || typeof msg.id !== 'number') return;
+      const entry = inflight.get(msg.id);
+      if (!entry) return;
+      inflight.delete(msg.id);
+      if (msg.delegate) {
+        workerDelegate = msg.delegate;
+      }
+      if (msg.ok) {
+        entry.resolve(msg);
+      } else {
+        entry.reject(new Error(msg.error || 'Worker 姿态推理失败'));
+      }
+    });
+    w.addEventListener('error', () => {
+      teardownWorker(true);
+    });
+    worker = w;
+    return w;
+  }
+
+  function postWorkerRequest(
+    payload: Record<string, unknown>,
+    transfer: Transferable[] = []
+  ): Promise<WorkerAckMessage> {
+    const w = ensureWorker();
+    const id = nextReqId++;
+    return new Promise<WorkerAckMessage>((resolve, reject) => {
+      inflight.set(id, { resolve, reject });
+      try {
+        w.postMessage({ ...payload, id }, transfer);
+      } catch (err) {
+        inflight.delete(id);
+        reject(err instanceof Error ? err : new Error('Worker 消息发送失败'));
+      }
+    });
+  }
+
+  async function initWorker(mode: PoseRunningMode): Promise<PoseDelegate> {
+    if (workerActiveMode === mode && worker && !workerDisabled) {
+      return workerDelegate;
+    }
+    while (workerInitPromise) {
+      if (workerPendingMode === mode) {
+        return workerInitPromise;
+      }
+      try {
+        await workerInitPromise;
+      } catch {
+        // 等待前序完成后重建
+      }
+      if (workerActiveMode === mode && worker && !workerDisabled) {
+        return workerDelegate;
+      }
+    }
+
+    workerPendingMode = mode;
+    const p = (async () => {
+      const res = await postWorkerRequest({
+        type: 'init',
+        mode,
+        wasmUrl: resolveAbsoluteAssetUrl('mediapipe/wasm'),
+        modelUrl: resolveAbsoluteAssetUrl('mediapipe/pose_landmarker_lite.task'),
+      });
+      workerActiveMode = mode;
+      return res.delegate || workerDelegate;
+    })().finally(() => {
+      if (workerInitPromise === p) {
+        workerInitPromise = null;
+        workerPendingMode = null;
+      }
+    });
+    workerInitPromise = p;
+    return p;
+  }
+
+  async function init(mode: PoseRunningMode = 'IMAGE'): Promise<unknown> {
+    if (!workerDisabled) {
+      try {
+        return await initWorker(mode);
+      } catch {
+        teardownWorker(true);
+      }
+    }
+    return mainFallback.init(mode);
+  }
+
+  async function detectImage(
+    image: unknown,
+    width: number,
+    height: number
+  ): Promise<PoseDetectionOutput> {
+    if (!workerDisabled) {
+      try {
+        await initWorker('IMAGE');
+        const bitmap = await createImageBitmap(image as ImageBitmapSource);
+        try {
+          const res = await postWorkerRequest(
+            {
+              type: 'detectImage',
+              bitmap,
+              width,
+              height,
+              wasmUrl: resolveAbsoluteAssetUrl('mediapipe/wasm'),
+              modelUrl: resolveAbsoluteAssetUrl('mediapipe/pose_landmarker_lite.task'),
+            },
+            [bitmap]
+          );
+          if (res.output) {
+            return {
+              ...res.output,
+              executionBackend: 'worker',
+              fromCache: false,
+            };
+          }
+        } catch {
+          try {
+            bitmap.close();
+          } catch {
+            // 忽略已转移或已关闭的 bitmap
+          }
+          throw new Error('Worker 单图推理失败');
+        }
+      } catch {
+        teardownWorker(true);
+      }
+    }
+
+    const fallback = await mainFallback.detectImage(image, width, height);
+    return {
+      ...fallback,
+      executionBackend: 'main',
+      fromCache: false,
+    };
+  }
+
+  async function detectImageCached(
+    cacheKey: string,
+    image: unknown,
+    width: number,
+    height: number
+  ): Promise<PoseDetectionOutput> {
+    const cleanKey = cacheKey.trim();
+    if (cleanKey) {
+      const cached = imageCache.get(cleanKey);
+      if (cached) {
+        return {
+          ...cached,
+          inferenceMs: 0,
+          fromCache: true,
+        };
+      }
+    }
+
+    const result = await detectImage(image, width, height);
+    if (cleanKey && result.detected) {
+      imageCache.set(cleanKey, {
+        ...result,
+        fromCache: false,
+      });
+    }
+    return result;
+  }
+
+  async function detectVideoFrame(
+    video: unknown,
+    timestampMs: number,
+    width: number,
+    height: number
+  ): Promise<PoseDetectionOutput> {
+    if (!workerDisabled) {
+      try {
+        await initWorker('VIDEO');
+        const bitmap = await createImageBitmap(video as ImageBitmapSource);
+        try {
+          const res = await postWorkerRequest(
+            {
+              type: 'detectVideo',
+              bitmap,
+              timestampMs,
+              width,
+              height,
+              wasmUrl: resolveAbsoluteAssetUrl('mediapipe/wasm'),
+              modelUrl: resolveAbsoluteAssetUrl('mediapipe/pose_landmarker_lite.task'),
+            },
+            [bitmap]
+          );
+          if (res.output) {
+            return {
+              ...res.output,
+              executionBackend: 'worker',
+              fromCache: false,
+            };
+          }
+        } catch {
+          try {
+            bitmap.close();
+          } catch {
+            // 忽略已转移或已关闭的 bitmap
+          }
+          throw new Error('Worker 视频帧推理失败');
+        }
+      } catch {
+        teardownWorker(true);
+      }
+    }
+
+    const fallback = await mainFallback.detectVideoFrame(video, timestampMs, width, height);
+    return {
+      ...fallback,
+      executionBackend: 'main',
+      fromCache: false,
+    };
+  }
+
+  function prewarm(mode: PoseRunningMode = 'IMAGE'): void {
+    if (prewarmPromise) return;
+    prewarmPromise = init(mode)
+      .then(() => undefined)
+      .catch(() => {
+        prewarmPromise = null;
+      });
+  }
+
+  function getActiveDelegate(): PoseDelegate {
+    return workerDisabled ? mainFallback.getActiveDelegate() : workerDelegate;
+  }
+
+  function getExecutionBackend(): 'worker' | 'main' {
+    return workerDisabled ? 'main' : 'worker';
+  }
+
+  function dispose(): void {
+    prewarmPromise = null;
+    if (worker) {
+      try {
+        worker.postMessage({ id: nextReqId++, type: 'dispose' });
+      } catch {
+        // 忽略释放异常
+      }
+      teardownWorker(false);
+    }
+    mainFallback.dispose();
+  }
+
+  return {
+    init,
+    detectImage,
+    detectImageCached,
+    detectVideoFrame,
+    prewarm,
+    getActiveDelegate,
+    getExecutionBackend,
+    dispose,
+  };
+}
+
+export const poseEngine = createAcceleratedPoseEngine();

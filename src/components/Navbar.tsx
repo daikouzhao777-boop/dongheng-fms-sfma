@@ -67,6 +67,9 @@ export const Navbar: React.FC<Props> = ({ coach, currentRoute, onNavigate, onLog
 
             <button
               type="button"
+              onMouseEnter={() => {
+                void import('../pages/PoseLabPage');
+              }}
               onClick={() => onNavigate('#/pose-lab')}
               className={`pressable flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                 isPoseLab

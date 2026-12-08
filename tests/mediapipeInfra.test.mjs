@@ -26,10 +26,10 @@ test('server/index.mjs 静态 MIME 映射包含 wasm、mjs、task 与 webmanifes
   assert.match(src, /'\.webmanifest':\s*'application\/manifest\+json'/);
 });
 
-test('public/sw.js 升级缓存版本并对 mediapipe/ 仅做按需 Cache-First', () => {
+test('public/sw.js 升级缓存版本并对 mediapipe/ 仅做严格按需 Cache-First', () => {
   const sw = fs.readFileSync(path.join(rootDir, 'public', 'sw.js'), 'utf8');
-  assert.match(sw, /dongheng-static-v3/);
+  assert.match(sw, /dongheng-static-v4/);
   const precacheBlock = sw.match(/PRECACHE_REL_PATHS\s*=\s*\[[\s\S]*?\]/)?.[0] || '';
   assert.doesNotMatch(precacheBlock, /mediapipe/, 'mediapipe 不得放进首屏 precache');
-  assert.match(sw, /relPath\.startsWith\('mediapipe\/'\)/);
+  assert.match(sw, /if\s*\(relPath\.startsWith\('mediapipe\/'\)\)\s*\{[\s\S]*?if\s*\(cached\)\s*\{\s*return cached;\s*\}/);
 });

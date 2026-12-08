@@ -359,3 +359,88 @@ test('renderPoseToCanvas 在未检测到人体时跳过骨架与角度并显示�
   assert.equal(calls.includes('lineTo'), false);
   assert.ok(calls.some((c) => c.startsWith('text:') && c.includes('未检测到完整人体关键点')));
 });
+
+test('renderPoseToCanvas 支持透底叠加模式与标签防碰撞避让', () => {
+  const pillCenters: Array<{ x: number; y: number; text: string }> = [];
+  const fakeCtx = {
+    save: () => {},
+    restore: () => {},
+    clearRect: () => {},
+    drawImage: () => {
+      throw new Error('transparentBackdrop=true 时不应绘制底图');
+    },
+    beginPath: () => {},
+    closePath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    arc: () => {},
+    roundRect: () => {},
+    fillRect: () => {},
+    stroke: () => {},
+    fill: () => {},
+    fillText: (text: string, x: number, y: number) => {
+      if (text.includes('°')) {
+        pillCenters.push({ x, y, text });
+      }
+    },
+    setLineDash: () => {},
+    measureText: (t: string) => ({ width: t.length * 8 }),
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 1,
+    lineCap: 'round',
+    lineJoin: 'round',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+  };
+  const fakeCanvas = {
+    width: 0,
+    height: 0,
+    getContext: (id: string) => (id === '2d' ? fakeCtx : null),
+  } as unknown as HTMLCanvasElement;
+
+  const landmarks: NormalizedPoint[] = Array.from({ length: 33 }, () => ({
+    x: 0.5,
+    y: 0.5,
+    z: 0,
+    visibility: 0.95,
+  }));
+  // 左右髋膝非常接近，验证防碰撞避让将两个角度胶囊错开
+  landmarks[11] = { x: 0.48, y: 0.25, z: 0, visibility: 0.95 };
+  landmarks[12] = { x: 0.52, y: 0.25, z: 0, visibility: 0.95 };
+  landmarks[23] = { x: 0.49, y: 0.55, z: 0, visibility: 0.95 };
+  landmarks[24] = { x: 0.51, y: 0.55, z: 0, visibility: 0.95 };
+  landmarks[25] = { x: 0.49, y: 0.65, z: 0, visibility: 0.95 };
+  landmarks[26] = { x: 0.51, y: 0.65, z: 0, visibility: 0.95 };
+  landmarks[27] = { x: 0.49, y: 0.85, z: 0, visibility: 0.95 };
+  landmarks[28] = { x: 0.51, y: 0.85, z: 0, visibility: 0.95 };
+
+  const report = analyzePoseMetrics(landmarks, null, 'DEEP_SQUAT', 1);
+  renderPoseToCanvas(
+    fakeCanvas,
+    {} as CanvasImageSource,
+    1024,
+    1024,
+    {
+      detected: true,
+      landmarks,
+      worldLandmarks: [],
+      delegate: 'GPU',
+      inferenceMs: 10,
+      visibleCount: 33,
+      avgVisibility: 0.95,
+      sourceWidth: 1024,
+      sourceHeight: 1024,
+    },
+    report,
+    { transparentBackdrop: true, revealProgress: 1 }
+  );
+
+  assert.ok(pillCenters.length >= 2);
+  const first = pillCenters[0];
+  const second = pillCenters[1];
+  const dist = Math.hypot(first.x - second.x, first.y - second.y);
+  assert.ok(dist >= 20, `碰撞胶囊中心距离过近 (${dist.toFixed(1)}px)`);
+});

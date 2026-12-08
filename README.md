@@ -1,18 +1,45 @@
-# 动衡 FMS + SFMA 一体化运动功能评估平台
+# 动衡 FMS + SFMA 一体化运动功能评估平台（V2 Optical Biomechanics）
 
-面向健身教练与体能康复工作室的 **100% 简体中文** FMS（功能性动作筛查）+ SFMA（选择性功能动作评估）一体化临床评估与会员可视化工作台。支持 **GitHub Pages 纯前端静态演示模式**（零后端，基于浏览器本地持久化）与 **Node.js + SQLite 本地完整全栈模式**。
+[![Live Demo](https://img.shields.io/badge/在线体验-工作台首页-176C6B?style=for-the-badge)](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/)
+[![Pose Lab](https://img.shields.io/badge/免登录直达-AI姿态光学暗房-2FD3C5?style=for-the-badge&logoColor=061313)](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/#/pose-lab)
+[![Mobile Preview](https://img.shields.io/badge/iPhone仿真壳-移动端预览-0F2322?style=for-the-badge)](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/?preview=phone)
+![Tech](https://img.shields.io/badge/React_19_+_MediaPipe_+_Worker-60fps端侧视觉-143332?style=for-the-badge)
+![License](https://img.shields.io/badge/License-MIT-3a4b4a?style=for-the-badge)
+
+> **0 毫秒交互首屏 · 浏览器端侧 60fps 骨骼追踪 · 100% 简体中文临床 FMS + SFMA 工作台**  
+> 专为健身教练与体能康复工作室打造。支持 **GitHub Pages 纯前端静态演示模式**（零后端，基于浏览器本地持久化）与 **Node.js + SQLite 本地完整全栈模式**。
 
 ---
 
-## 在线演示与体验说明
+## 为什么值得花 30 秒体验？
 
-- **AI 姿态分析免登录直达体验**：[`https://daikouzhao777-boop.github.io/dongheng-fms-sfma/#/pose-lab`](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/#/pose-lab)（内置 7 组 FMS/SFMA 动作示例，无需登录或上传照片即可体验浏览器端侧 AI 骨骼关键点与角度测算）
-- **默认教练账号**：`coach` / 密码：`123456`
-- **内置演示会员**：
-  - **林致远**：含 30 天前（13 分）与近期复测（16 分）两次 FMS，展示 7 维雷达对比、趋势曲线与复测提升对照报告
-  - **苏婉清**：含 FMS 右肩灵活性排除测试阳性（0 分预警）转入 SFMA 15 项顶层评估与 Breakouts 拆解定位（胸椎 `JMD` + 右肩 `PAIN_REFERRAL`）
-  - **张浩然**：干净会员档案，适合完整走通新建 FMS / 必做排除测试防漏测校验 / 转入 SFMA 全流程
-- **桌面端 iPhone 仿真预览窗口**：在链接末尾加上 `?preview=phone`（如 `https://<用户名>.github.io/<仓库名>/?preview=phone`），即可在电脑浏览器内直接预览居中 406px iPhone 手机框效果，也支持真机手机浏览或通过浏览器「添加到主屏幕」作为 PWA 安装。
+| 体验入口 | 零门槛交互亮点 | 实测工程指标 |
+| :--- | :--- | :--- |
+| **[互动入口舞台](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/)** | 首屏直接可拖「过顶深蹲原图 ↔ 33 点量角器」激光滑帘；**一键秒进演示工作台**免手填密码 | 入口主包 **`84.01 kB`**（gzip `27.51 kB`），相对旧版 `606.45 kB` 体积大幅瘦身 |
+| **[AI 姿态光学暗房](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/#/pose-lab)** | **0ms 秒开预演** + 7 组示例一键切换 + 短视频帧步进 + **版本 B 实时摄像头 60fps 追踪与 3 秒倒计时抓拍** | 图层切换与滑帘拖动 **零 `toDataURL` 同步编码**；二次示例切换命中 **LRU 0ms 缓存** |
+| **[桌面 iPhone 仿真壳](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/?preview=phone)** | 在电脑浏览器直接预览居中 406px iPhone 手机框与浮窗胶囊 TabBar、跟手拖拽抽屉与 3D 人体翻面 | 全站路由级 `React.lazy` 拆包，Worker 与 MediaPipe SDK 仅交互期按需载入 |
+
+---
+
+## 端侧 AI 视觉推理与极速架构（V2）
+
+```mermaid
+flowchart LR
+    U["首屏 / 实验室交互"] -->|"0ms 内置真实 33 点预演"| C["LiveCanvasCurtain 硬件加速双层滑帘 (<0.5ms)"]
+    U -->|"requestIdleCallback / Hover 静默预热"| E["poseEngine 加速调度器"]
+    E -->|"ImageBitmap Transferable 零拷贝"| W["pose.worker.ts 独立 Worker 线程"]
+    W -->|"Strict Cache-First (sw.js v4)"| MP["MediaPipe Pose Landmarker (WebGL GPU -> CPU)"]
+    W -->|"实时摄像头帧"| F["One-Euro 自适应防抖滤波"]
+    E -->|"单图结果"| L["16 槽 LRU 关键点缓存 (二次 0ms)"]
+    F & L --> M["poseMetrics.ts 2D 视觉一致主口径 + 3D worldLandmarks"]
+    M --> R["poseRenderer.ts 双层微光骨骼 + 15°刻度量角器 + 防碰撞标签"]
+```
+
+- **性能实测对比（V1 → V2，`vite build --mode pages`）**：
+  - 入口静态 JS 主包：`606.45 kB` → **`84.01 kB`**（拆出 `react-vendor` / `lucide-icons` 及 8 个按需路由 chunk，MediaPipe `vision_bundle` 保持 `155.38 kB` 独立按需加载）
+  - `#/pose-lab` 首屏呈现：灰度空白等待态 → **0ms 真实 33 点深蹲预演 + 后台静默预热**
+  - 滑帘与图层重绘：每次同步调用 `canvas.toDataURL` → **纯双层硬件 `clip-path` + 矢量重绘（导出时按需生成 JPEG）**
+  - 缓存与重复切换：SWR 后台重复校验 ~20MB 资源 → **`sw.js v4` 严格 Cache-First（命中 0 网络）+ 16 槽 LRU 关键点缓存**
 
 ---
 
@@ -29,10 +56,21 @@
   - **FMS 历史趋势图**：Catmull-Rom 平滑曲线 + 14 分损伤风险参考线 + 水平搓擦（Scrub）读数
   - **3D 正背面人体痛点热区图**：15 关节精确坐标、左右分句独立解析、手机端 3D 透视翻面与痛点详情联动底抽屉
   - **高清动作图鉴**：FMS 7 项配「起始 / 完成」双图与拖拽「滑帘对照」，3 项排除与 SFMA 10 项配 16:9 双联高清图解
-- **端侧 AI 骨骼与关节角度分析（MediaPipe Pose Landmarker）**
-  - **独立实验室 & 评估闭环**：提供免登录直达的 `#/pose-lab` 实验室（一键示例 + 照片/短视频抽帧 + 原图/标注滑帘对照），并深度嵌入 FMS/SFMA 评估媒体区，一键导出带骨骼标注的高清 JPEG 留档并将中文角度观察摘要自动追加到备注（明确标注「AI 辅助测量参考，不替代临床评分与疼痛判断」）
-  - **端侧工程化架构**：交互级动态懒加载（零首屏包体积增量）、WASM 与 `.task` 模型全量自托管离线兼容（`public/mediapipe/`）、`WebGL GPU -> CPU` 自动降级、基于 `aspect` 校正的 2D 视觉一致主口径 + 3D `worldLandmarks` 空间参考、无 DOM 依赖运动学纯函数引擎（`node:test` 单元测试），且引擎同时封装 `IMAGE` / `VIDEO` 双模式接口以支持未来实时摄像头流扩展
+- **端侧 AI 骨骼与关节角度分析（MediaPipe Pose Landmarker，版本 A + 版本 B）**
+  - **照片 / 短视频抽帧 + 实时摄像头 60fps 追踪**：支持 `0.1s` 步进定帧、前置/后置切换、One-Euro 自适应防抖、3 秒倒计时抓拍与快门定格
+  - **精密量角器光学渲染**：双层微光骨骼、低置信度虚线淡化、`15°` 刻度扇形量角器 + **标签自动防碰撞避让**
+  - **评估闭环与临床边界**：深度嵌入 FMS/SFMA 评估媒体区，一键导出自适配体积（`<= 1.4MB`）带铭牌高清 JPEG 留档并追加中文观察摘要（全程标注「AI 辅助测量参考，不替代临床评分与疼痛判断」）
 - **只读分享报告**：一键复制 `#/share/<token>` 免登录分享链接供会员手机查看
+
+---
+
+## 在线演示账号与内置会员
+
+- **默认教练账号**：`coach` / 密码：`123456`（首页支持「一键秒进教练演示工作台」）
+- **内置演示会员**：
+  - **林致远**：含 30 天前（13 分）与近期复测（16 分）两次 FMS，展示 7 维雷达对比、趋势曲线与复测提升对照报告
+  - **苏婉清**：含 FMS 右肩灵活性排除测试阳性（0 分预警）转入 SFMA 15 项顶层评估与 Breakouts 拆解定位（胸椎 `JMD` + 右肩 `PAIN_REFERRAL`）
+  - **张浩然**：干净会员档案，适合完整走通新建 FMS / 必做排除测试防漏测校验 / 转入 SFMA 全流程
 
 ---
 
@@ -78,7 +116,7 @@ npm run dev:api
 npm run dev:web
 ```
 
-- **运行后端临床逻辑与接口验收脚本，以及 AI 运动学与基础设施单元测试**：
+- **运行后端临床逻辑与接口验收脚本，以及 AI 运动学 / 防抖 / 缓存 / Worker 单元测试**：
 
 ```bash
 npm run test:pose
@@ -104,7 +142,7 @@ node scripts/verify-app.mjs
 │   ├── images/                         # 3D 人体图与 FMS/SFMA 动作图鉴
 │   ├── mediapipe/                      # 自托管 Pose Landmarker 模型与构建期同步的 WASM
 │   ├── manifest.webmanifest            # PWA 应用清单（相对子路径兼容）
-│   └── sw.js                           # Service Worker 静态与 MediaPipe 按需缓存
+│   └── sw.js                           # Service Worker v4 严格 Cache-First 静态与 MediaPipe 缓存
 ├── scripts/
 │   ├── sync-mediapipe-wasm.mjs         # 从 node_modules 离线同步 MediaPipe WASM 并校验模型
 │   └── verify-app.mjs                  # 后端 API 与临床规则全量校验脚本
@@ -114,18 +152,22 @@ node scripts/verify-app.mjs
 │   ├── index.mjs                       # 原生 HTTP 服务端与上传处理
 │   └── schema.sql                      # 数据库表结构定义
 ├── src/
-│   ├── components/                     # 雷达图、趋势图、3D 人体痛点图、AI 姿态分析工作台、BottomSheet 等
-│   ├── data/                           # FMS、SFMA 顶层、Breakouts 决策树与 AI 示例图配置
+│   ├── components/                     # 暗房工作台、硬件滑帘、雷达/趋势图、3D 人体痛点图、BottomSheet 等
+│   ├── data/                           # FMS、SFMA 顶层、Breakouts 决策树、示例图与 0ms 深蹲预演包
 │   ├── lib/
 │   │   ├── api.ts                      # 双模式统一 API 入口（自动切换远程 / 静态演示）
 │   │   ├── assetUrl.ts                 # 子路径静态资源解析工具
 │   │   ├── bodyMapHelper.ts            # 人体热区聚合映射
-│   │   ├── poseEngine.ts               # MediaPipe 懒加载推理引擎与 GPU->CPU 降级
+│   │   ├── poseCache.ts                # 16 槽 LRU 关键点缓存
+│   │   ├── poseEngine.ts               # Worker 优先 + 主线程无缝回退加速推理引擎
+│   │   ├── poseFilter.ts               # 零依赖 One-Euro 自适应实时防抖滤波器
 │   │   ├── poseMetrics.ts              # 运动学纯函数引擎与 FMS/SFMA 动作角度规则表
-│   │   ├── poseRenderer.ts             # Canvas 分层骨骼/角度渲染与自适配 JPEG 导出
+│   │   ├── poseRenderer.ts             # 双层微光骨骼、15° 量角器与标签防碰撞渲染器
 │   │   └── staticDemoApi.ts            # 纯前端 localStorage 静态演示引擎
-│   └── pages/                          # 登录、工作台、AI 姿态实验室、会员详情、FMS/SFMA 评估、报告与图鉴页
-├── tests/                              # Node 原生 node:test 基础设施与 AI 运动学单元测试
+│   ├── workers/
+│   │   └── pose.worker.ts              # 独立 Dedicated Web Worker（MediaPipe 异步推理）
+│   └── pages/                          # 零摩擦入口舞台、工作台、AI 光学暗房、会员详情、FMS/SFMA 评估等
+├── tests/                              # Node 原生 node:test 基础设施、运动学、渲染与速度层单元测试
 ├── .env.pages                          # 静态演示构建模式环境变量
 ├── package.json
 └── vite.config.ts
