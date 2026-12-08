@@ -22,12 +22,13 @@ import {
   SIDE_LABELS_ZH,
 } from '../data/sfmaConfig';
 import { SFMA_BREAKOUT_TREES, type BreakoutOption } from '../data/sfmaBreakoutTrees';
-import { MovementIllustration } from '../components/MovementIllustration';
+import { MovementIllustration, getMovementSampleImage } from '../components/MovementIllustration';
 import { MediaUploadField } from '../components/MediaUploadField';
 import { InteractiveBodyMap, mapTextToBodyZones } from '../components/InteractiveBodyMap';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { usePhonePreview } from '../components/PhonePreviewShell';
 import { togglePainLocationTag } from '../lib/bodyMapHelper';
+import { appendPoseNote } from '../lib/poseMetrics';
 import type {
   AssessmentDetail,
   BreakoutPathStep,
@@ -708,10 +709,32 @@ export const SfmaAssessmentPage: React.FC<Props> = ({ assessmentId, onNavigate }
                           )}
 
                           {slot.grade !== null ? (
-                            <MediaUploadField
-                              urls={slot.media_urls}
-                              onChange={(media_urls) => updateSlot(pattern.code, slot.side, { media_urls })}
-                            />
+                            <div className="space-y-2.5">
+                              <MediaUploadField
+                                urls={slot.media_urls}
+                                onChange={(media_urls) => updateSlot(pattern.code, slot.side, { media_urls })}
+                                movementCode={pattern.code}
+                                movementTitle={pattern.titleZh}
+                                sampleImageUrl={getMovementSampleImage(pattern.code)}
+                                onAppendNote={(summary) =>
+                                  updateSlot(pattern.code, slot.side, {
+                                    notes: appendPoseNote(slot.notes, summary),
+                                  })
+                                }
+                              />
+                              <div>
+                                <label className="mb-1 block text-[11px] font-medium text-[#647877]">
+                                  动作观察与 AI 测量备注
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={slot.notes}
+                                  onChange={(e) => updateSlot(pattern.code, slot.side, { notes: e.target.value })}
+                                  placeholder="可补充动作代偿观察或由 AI 骨骼分析自动追加角度摘要..."
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#0f2322] outline-none focus:border-[#176C6B]"
+                                />
+                              </div>
+                            </div>
                           ) : (
                             <div className="text-[11px] text-[#647877]">先选定评级后即可上传该项实拍影像</div>
                           )}

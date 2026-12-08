@@ -16,13 +16,14 @@ import {
 import { api } from '../lib/api';
 import { FMS_MOVEMENTS, FMS_MOVEMENT_MAP } from '../data/fmsConfig';
 import { SFMA_PATTERN_MAP } from '../data/sfmaConfig';
-import { MovementIllustration } from '../components/MovementIllustration';
+import { MovementIllustration, getMovementSampleImage } from '../components/MovementIllustration';
 import { MediaUploadField } from '../components/MediaUploadField';
 import { FmsRadarChart } from '../components/FmsRadarChart';
 import { InteractiveBodyMap, mapTextToBodyZones, type BodyZoneId } from '../components/InteractiveBodyMap';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { usePhonePreview } from '../components/PhonePreviewShell';
 import { buildMemberBodyHotspots, togglePainLocationTag } from '../lib/bodyMapHelper';
+import { appendPoseNote } from '../lib/poseMetrics';
 import type { AssessmentDetail, FmsItemRecord, FmsMovementCode, SfmaPatternCode } from '../types';
 
 interface Props {
@@ -785,6 +786,12 @@ export const FmsAssessmentPage: React.FC<Props> = ({ assessmentId, onNavigate })
             <MediaUploadField
               urls={currentItem.media_urls}
               onChange={(media_urls) => updateItem(currentCfg.code, { media_urls })}
+              movementCode={currentCfg.code}
+              movementTitle={currentCfg.titleZh}
+              sampleImageUrl={getMovementSampleImage(currentCfg.code)}
+              onAppendNote={(summary) =>
+                updateItem(currentCfg.code, { notes: appendPoseNote(currentItem.notes, summary) })
+              }
             />
 
             <div>

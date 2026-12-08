@@ -1,10 +1,17 @@
 import React, { useState } from 'react';
-import { Camera, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, ScanLine, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { resolvePresetIdForMovement } from '../lib/poseMetrics';
+import { BottomSheet } from './BottomSheet';
+import { PoseAnalyzerWorkbench, type PoseSavePayload } from './PoseAnalyzerWorkbench';
 
 interface Props {
   urls: string[];
   onChange: (urls: string[]) => void;
+  movementCode?: string;
+  movementTitle?: string;
+  sampleImageUrl?: string;
+  onAppendNote?: (summaryText: string) => void;
 }
 
 async function compressImageIfNeeded(file: File): Promise<{ name: string; mimeType: string; dataBase64: string }> {
@@ -50,9 +57,50 @@ async function compressImageIfNeeded(file: File): Promise<{ name: string; mimeTy
   }
 }
 
-export const MediaUploadField: React.FC<Props> = ({ urls, onChange }) => {
+export const MediaUploadField: React.FC<Props> = ({
+  urls,
+  onChange,
+  movementCode,
+  movementTitle,
+  sampleImageUrl,
+  onAppendNote,
+}) => {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [analyzerOpen, setAnalyzerOpen] = useState(false);
+  const [analyzerSaving, setAnalyzerSaving] = useState(false);
+  const [activeSourceUrl, setActiveSourceUrl] = useState<string | null>(null);
+  const [activeSourceType, setActiveSourceType] = useState<'image' | 'video' | undefined>(undefined);
+  const [analyzerSessionKey, setAnalyzerSessionKey] = useState(0);
+
+  const isVideo = (url: string) =>
+    /^data:video\//i.test(url) || /\.(mp4|webm|mov)(?:$|[?#])/i.test(url);
+
+  const openAnalyzer = (sourceUrl: string | null) => {
+    setError('');
+    setActiveSourceUrl(sourceUrl);
+    setActiveSourceType(sourceUrl ? (isVideo(sourceUrl) ? 'video' : 'image') : undefined);
+    setAnalyzerSessionKey((prev) => prev + 1);
+    setAnalyzerOpen(true);
+  };
+
+  const handleSaveAnnotated = async (payload: PoseSavePayload) => {
+    setAnalyzerSaving(true);
+    setError('');
+    try {
+      const res = await api.uploadMedia(payload.filename, payload.mimeType, payload.dataBase64);
+      onChange([...urls, res.url]);
+      if (payload.appendNote && payload.summaryText && onAppendNote) {
+        onAppendNote(payload.summaryText);
+      }
+      setAnalyzerOpen(false);
+    } catch (err: any) {
+      setError(err?.message || '保存 AI 标注图失败');
+      throw err;
+    } finally {
+      setAnalyzerSaving(false);
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -81,8 +129,6 @@ export const MediaUploadField: React.FC<Props> = ({ urls, onChange }) => {
     }
   };
 
-  const isVideo = (url: string) => /\.(mp4|webm)$/i.test(url);
-
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -97,14 +143,29 @@ export const MediaUploadField: React.FC<Props> = ({ urls, onChange }) => {
               capture="environment"
               className="hidden"
               onChange={handleFileChange}
-              disabled={uploading}
+              disabled={uploading || analyzerSaving}
             />
           </label>
           <label className="pressable inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#102626]/12 bg-[#fafdfc] px-3 py-1.5 text-xs font-semibold text-[#3a4b4a] transition hover:border-[#176C6B]/30 hover:text-[#176C6B]">
             {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
             {uploading ? '处理中...' : '选图/视频'}
-            <input type="file" accept="image/*,video/*" className="hidden" onChange={handleFileChange} disabled={uploading} />
+            <input
+              type="file"
+              accept="image/*,video/*"
+              className="hidden"
+              onChange={handleFileChange}
+              disabled={uploading || analyzerSaving}
+            />
           </label>
+          <button
+            type="button"
+            onClick={() => openAnalyzer(null)}
+            disabled={uploading || analyzerSaving}
+            className="pressable inline-flex items-center gap-1.5 rounded-xl border border-[#C4633F]/30 bg-[#C4633F]/10 px-3 py-1.5 text-xs font-semibold text-[#9a4628] transition hover:bg-[#C4633F]/18 disabled:opacity-55"
+          >
+            <ScanLine className="h-3.5 w-3.5" />
+            AI 骨骼分析
+          </button>
         </div>
       </div>
 
@@ -121,8 +182,18 @@ export const MediaUploadField: React.FC<Props> = ({ urls, onChange }) => {
               )}
               <button
                 type="button"
+                onClick={() => openAnalyzer(url)}
+                disabled={uploading || analyzerSaving}
+                className="pressable absolute bottom-1 left-1 z-10 inline-flex items-center gap-1 rounded-full bg-[#0f2322]/78 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs transition hover:bg-[#176C6B] disabled:opacity-55"
+                title="使用 AI 骨骼分析该影像"
+              >
+                <ScanLine className="h-2.5 w-2.5" />
+                AI 分析
+              </button>
+              <button
+                type="button"
                 onClick={() => onChange(urls.filter((_, i) => i !== idx))}
-                className="pressable absolute right-1 top-1 rounded-lg bg-[#0f2322]/75 p-1 text-white opacity-95 transition hover:bg-rose-600"
+                className="pressable absolute right-1 top-1 z-10 rounded-lg bg-[#0f2322]/75 p-1 text-white opacity-95 transition hover:bg-rose-600"
                 title="移除媒体"
               >
                 <Trash2 className="h-3 w-3" />
@@ -131,6 +202,26 @@ export const MediaUploadField: React.FC<Props> = ({ urls, onChange }) => {
           ))}
         </div>
       )}
+
+      <BottomSheet
+        open={analyzerOpen}
+        onClose={() => !analyzerSaving && setAnalyzerOpen(false)}
+        title="AI 骨骼与角度分析"
+        subtitle={movementTitle || '端侧 MediaPipe 辅助测量'}
+        allowExpand
+      >
+        <PoseAnalyzerWorkbench
+          key={`${movementCode || 'GENERAL'}-${activeSourceUrl || 'empty'}-${analyzerSessionKey}`}
+          mode="assessment"
+          initialPresetId={resolvePresetIdForMovement(movementCode)}
+          initialSourceUrl={activeSourceUrl}
+          initialSourceType={activeSourceType}
+          defaultSampleUrl={sampleImageUrl || null}
+          movementTitle={movementTitle}
+          saving={analyzerSaving}
+          onSaveAnnotated={handleSaveAnnotated}
+        />
+      </BottomSheet>
     </div>
   );
 };

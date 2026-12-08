@@ -116,6 +116,13 @@ const SFMA_STATIC_DIPTYCHS: Record<string, StaticDiptych> = {
 };
 
 /**
+ * 根据 FMS / SFMA 动作编码返回内置高清示例图地址，供 AI 骨骼分析一键试用。
+ */
+export function getMovementSampleImage(code: string): string | undefined {
+  return FMS_STATIC_PAIRS[code]?.finish ?? SFMA_STATIC_DIPTYCHS[code]?.image;
+}
+
+/**
  * 运动动作图解组件：
  * - FMS 7 大核心动作展示高清 3D 质感「起始姿势 → 完成姿势」静态双图（支持点击放大灯箱与失败回退）
  * - FMS 3 项必做排除测试与 SFMA 10 大顶层模式展示 16:9 高清 3D 质感「起始 | 完成」左右双联图（支持点击放大灯箱与失败回退至 2D SVG）
