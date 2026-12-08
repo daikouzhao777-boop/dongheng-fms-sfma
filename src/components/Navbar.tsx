@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, BookOpen, LayoutDashboard, LogOut, RotateCcw, ShieldCheck, User } from 'lucide-react';
+import { Activity, BookOpen, LayoutDashboard, LogOut, RotateCcw, ScanLine, ShieldCheck, User } from 'lucide-react';
 import type { Coach } from '../types';
 import { IS_STATIC_DEMO, resetStaticDemoData } from '../lib/api';
 import { BottomSheet } from './BottomSheet';
@@ -29,6 +29,7 @@ export const Navbar: React.FC<Props> = ({ coach, currentRoute, onNavigate, onLog
     currentRoute.startsWith('/fms') ||
     currentRoute.startsWith('/sfma') ||
     currentRoute.startsWith('/reports');
+  const isPoseLab = currentRoute.startsWith('/pose-lab');
   const isGuides = currentRoute.startsWith('/guides');
 
   if (!isMobileUi) {
@@ -62,6 +63,28 @@ export const Navbar: React.FC<Props> = ({ coach, currentRoute, onNavigate, onLog
             >
               <LayoutDashboard className="h-4 w-4" />
               工作台与会员
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('#/pose-lab')}
+              className={`pressable flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                isPoseLab
+                  ? 'bg-[#176C6B] text-white shadow-xs'
+                  : 'text-[#3a4b4a] hover:bg-[#f1f5f4]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <ScanLine className="h-4 w-4" />
+                AI 姿态分析
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                  isPoseLab ? 'bg-white/20 text-white' : 'bg-[#176C6B]/12 text-[#176C6B]'
+                }`}
+              >
+                AI
+              </span>
             </button>
 
             <button
@@ -129,43 +152,56 @@ export const Navbar: React.FC<Props> = ({ coach, currentRoute, onNavigate, onLog
             : 'fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-30'
         }`}
       >
-        <div className="glass-tabbar mx-auto flex max-w-[382px] items-center justify-between gap-1.5 rounded-[28px] p-1.5">
+        <div className="glass-tabbar mx-auto flex max-w-[382px] items-center justify-between gap-1 rounded-[28px] p-1.5">
           <button
             type="button"
             onClick={() => onNavigate('#/')}
-            className={`pressable flex min-h-[46px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-2 py-1 text-[11px] font-bold transition-all ${
+            className={`pressable flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-1.5 py-1 text-[10px] font-bold leading-tight whitespace-nowrap transition-all ${
               isWorkstation
                 ? 'bg-[#176C6B] text-white shadow-[0_8px_20px_-6px_rgba(23,108,107,0.55)]'
                 : 'text-[#3a4b4a] hover:bg-[#102626]/5'
             }`}
           >
-            <LayoutDashboard className="h-[18px] w-[18px]" />
+            <LayoutDashboard className="h-[17px] w-[17px] shrink-0" />
             <span>工作台</span>
           </button>
 
           <button
             type="button"
+            onClick={() => onNavigate('#/pose-lab')}
+            className={`pressable flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-1.5 py-1 text-[10px] font-bold leading-tight whitespace-nowrap transition-all ${
+              isPoseLab
+                ? 'bg-[#176C6B] text-white shadow-[0_8px_20px_-6px_rgba(23,108,107,0.55)]'
+                : 'text-[#3a4b4a] hover:bg-[#102626]/5'
+            }`}
+          >
+            <ScanLine className="h-[17px] w-[17px] shrink-0" />
+            <span>AI 姿态</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onNavigate('#/guides')}
-            className={`pressable flex min-h-[46px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-2 py-1 text-[11px] font-bold transition-all ${
+            className={`pressable flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-1.5 py-1 text-[10px] font-bold leading-tight whitespace-nowrap transition-all ${
               isGuides
                 ? 'bg-[#176C6B] text-white shadow-[0_8px_20px_-6px_rgba(23,108,107,0.55)]'
                 : 'text-[#3a4b4a] hover:bg-[#102626]/5'
             }`}
           >
-            <BookOpen className="h-[18px] w-[18px]" />
+            <BookOpen className="h-[17px] w-[17px] shrink-0" />
             <span>动作图鉴</span>
           </button>
 
           <button
             type="button"
             onClick={() => setProfileSheetOpen(true)}
-            className={`pressable flex min-h-[46px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-2 py-1 text-[11px] font-bold transition-all ${
+            className={`pressable flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] px-1.5 py-1 text-[10px] font-bold leading-tight whitespace-nowrap transition-all ${
               profileSheetOpen
                 ? 'bg-[#176C6B] text-white shadow-[0_8px_20px_-6px_rgba(23,108,107,0.55)]'
                 : 'text-[#3a4b4a] hover:bg-[#102626]/5'
             }`}
           >
-            <User className="h-[18px] w-[18px]" />
+            <User className="h-[17px] w-[17px] shrink-0" />
             <span>我的</span>
           </button>
         </div>

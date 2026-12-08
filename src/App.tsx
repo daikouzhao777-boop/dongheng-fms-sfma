@@ -8,6 +8,7 @@ import { FmsAssessmentPage } from './pages/FmsAssessmentPage';
 import { SfmaAssessmentPage } from './pages/SfmaAssessmentPage';
 import { ReportPage } from './pages/ReportPage';
 import { GuidesPage } from './pages/GuidesPage';
+import { PoseLabPage } from './pages/PoseLabPage';
 import { PhonePreviewProvider, usePhonePreview } from './components/PhonePreviewShell';
 import type { Coach } from './types';
 
@@ -74,6 +75,19 @@ function AppContent() {
     return <ReportPage mode="share" shareToken={shareMatch[1]} />;
   }
 
+  const isPoseLab = route === '/pose-lab';
+  if (!coach && isPoseLab) {
+    const guestPoseLab = <PoseLabPage isGuest onNavigate={navigate} />;
+    if (isFramedDesktop) {
+      return (
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-clip bg-[#eef3f2]">
+          {guestPoseLab}
+        </div>
+      );
+    }
+    return <div className="min-h-[100dvh] bg-[#eef3f2]">{guestPoseLab}</div>;
+  }
+
   if (checkingAuth) {
     return (
       <div className="flex min-h-[240px] flex-1 items-center justify-center text-sm text-[#647877]">
@@ -85,9 +99,10 @@ function AppContent() {
   if (!coach) {
     const loginView = (
       <LoginPage
+        onOpenPoseLab={() => navigate('#/pose-lab')}
         onSuccess={(c) => {
           setCoach(c);
-          if (route === '/login' || !route) navigate('#/');
+          if (route === '/login' || route === '/pose-lab' || !route) navigate('#/');
         }}
       />
     );
@@ -126,6 +141,10 @@ function AppContent() {
     const reportMatch = route.match(/^\/reports\/([^/]+)$/);
     if (reportMatch) {
       return <ReportPage mode="coach" assessmentId={reportMatch[1]} onNavigate={navigate} />;
+    }
+
+    if (route === '/pose-lab') {
+      return <PoseLabPage onNavigate={navigate} />;
     }
 
     if (route === '/guides') {

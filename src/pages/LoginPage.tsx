@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { Activity, ArrowRight, CheckCircle2, Lock, Sparkles, User } from 'lucide-react';
+import { Activity, ArrowRight, CheckCircle2, Lock, ScanLine, Sparkles, User } from 'lucide-react';
 import { api, IS_STATIC_DEMO, setAuthSession } from '../lib/api';
 import { PreviewSwitchPill, usePhonePreview } from '../components/PhonePreviewShell';
 import type { Coach } from '../types';
 
 interface Props {
   onSuccess: (coach: Coach) => void;
+  onOpenPoseLab?: () => void;
 }
 
-export const LoginPage: React.FC<Props> = ({ onSuccess }) => {
+export const LoginPage: React.FC<Props> = ({ onSuccess, onOpenPoseLab }) => {
   const { isMobileUi, isFramedDesktop } = usePhonePreview();
   const [username, setUsername] = useState('coach');
   const [password, setPassword] = useState('123456');
@@ -143,7 +144,25 @@ export const LoginPage: React.FC<Props> = ({ onSuccess }) => {
             </button>
           </form>
 
-          <div className="mt-5 space-y-3">
+          <div className="mt-4 space-y-3">
+            {onOpenPoseLab && (
+              <button
+                type="button"
+                onClick={onOpenPoseLab}
+                className="pressable group flex w-full items-center justify-between gap-2 rounded-xl border border-[#176C6B]/25 bg-[#176C6B]/6 px-3.5 py-2.5 text-left transition hover:border-[#176C6B]/45 hover:bg-[#176C6B]/12"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#176C6B]/12 text-[#176C6B]">
+                    <ScanLine className="h-4 w-4" />
+                  </span>
+                  <span className={`font-semibold leading-snug text-[#176C6B] ${isMobileUi ? 'text-xs' : 'text-sm'}`}>
+                    免登录体验 AI 姿态分析（MediaPipe）
+                  </span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[#176C6B] transition-transform group-hover:translate-x-0.5" />
+              </button>
+            )}
+
             <div className="rounded-xl border border-[#102626]/8 bg-[#f1f5f4] p-3.5 text-xs text-[#3a4b4a]">
               <div className="font-bold text-[#0f2322]">演示工作室预置数据</div>
               <div className="mt-1 leading-relaxed text-[#647877]">
