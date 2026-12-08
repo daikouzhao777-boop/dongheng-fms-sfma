@@ -6,6 +6,7 @@
 
 ## 在线演示与体验说明
 
+- **AI 姿态分析免登录直达体验**：[`https://daikouzhao777-boop.github.io/dongheng-fms-sfma/#/pose-lab`](https://daikouzhao777-boop.github.io/dongheng-fms-sfma/#/pose-lab)（内置 7 组 FMS/SFMA 动作示例，无需登录或上传照片即可体验浏览器端侧 AI 骨骼关键点与角度测算）
 - **默认教练账号**：`coach` / 密码：`123456`
 - **内置演示会员**：
   - **林致远**：含 30 天前（13 分）与近期复测（16 分）两次 FMS，展示 7 维雷达对比、趋势曲线与复测提升对照报告
@@ -28,6 +29,9 @@
   - **FMS 历史趋势图**：Catmull-Rom 平滑曲线 + 14 分损伤风险参考线 + 水平搓擦（Scrub）读数
   - **3D 正背面人体痛点热区图**：15 关节精确坐标、左右分句独立解析、手机端 3D 透视翻面与痛点详情联动底抽屉
   - **高清动作图鉴**：FMS 7 项配「起始 / 完成」双图与拖拽「滑帘对照」，3 项排除与 SFMA 10 项配 16:9 双联高清图解
+- **端侧 AI 骨骼与关节角度分析（MediaPipe Pose Landmarker）**
+  - **独立实验室 & 评估闭环**：提供免登录直达的 `#/pose-lab` 实验室（一键示例 + 照片/短视频抽帧 + 原图/标注滑帘对照），并深度嵌入 FMS/SFMA 评估媒体区，一键导出带骨骼标注的高清 JPEG 留档并将中文角度观察摘要自动追加到备注（明确标注「AI 辅助测量参考，不替代临床评分与疼痛判断」）
+  - **端侧工程化架构**：交互级动态懒加载（零首屏包体积增量）、WASM 与 `.task` 模型全量自托管离线兼容（`public/mediapipe/`）、`WebGL GPU -> CPU` 自动降级、基于 `aspect` 校正的 2D 视觉一致主口径 + 3D `worldLandmarks` 空间参考、无 DOM 依赖运动学纯函数引擎（`node:test` 单元测试），且引擎同时封装 `IMAGE` / `VIDEO` 双模式接口以支持未来实时摄像头流扩展
 - **只读分享报告**：一键复制 `#/share/<token>` 免登录分享链接供会员手机查看
 
 ---
@@ -74,9 +78,10 @@ npm run dev:api
 npm run dev:web
 ```
 
-- **运行后端临床逻辑与接口验收脚本**：
+- **运行后端临床逻辑与接口验收脚本，以及 AI 运动学与基础设施单元测试**：
 
 ```bash
+npm run test:pose
 node scripts/verify-app.mjs
 ```
 
@@ -97,9 +102,11 @@ node scripts/verify-app.mjs
 ├── public/
 │   ├── icons/                          # PWA 图标资源
 │   ├── images/                         # 3D 人体图与 FMS/SFMA 动作图鉴
+│   ├── mediapipe/                      # 自托管 Pose Landmarker 模型与构建期同步的 WASM
 │   ├── manifest.webmanifest            # PWA 应用清单（相对子路径兼容）
-│   └── sw.js                           # Service Worker 静态资源缓存
+│   └── sw.js                           # Service Worker 静态与 MediaPipe 按需缓存
 ├── scripts/
+│   ├── sync-mediapipe-wasm.mjs         # 从 node_modules 离线同步 MediaPipe WASM 并校验模型
 │   └── verify-app.mjs                  # 后端 API 与临床规则全量校验脚本
 ├── server/
 │   ├── db.mjs                          # SQLite 初始化与示例数据种子
@@ -107,14 +114,18 @@ node scripts/verify-app.mjs
 │   ├── index.mjs                       # 原生 HTTP 服务端与上传处理
 │   └── schema.sql                      # 数据库表结构定义
 ├── src/
-│   ├── components/                     # 雷达图、趋势图、3D 人体痛点图、BottomSheet 等组件
-│   ├── data/                           # FMS、SFMA 顶层与 Breakouts 决策树配置
+│   ├── components/                     # 雷达图、趋势图、3D 人体痛点图、AI 姿态分析工作台、BottomSheet 等
+│   ├── data/                           # FMS、SFMA 顶层、Breakouts 决策树与 AI 示例图配置
 │   ├── lib/
 │   │   ├── api.ts                      # 双模式统一 API 入口（自动切换远程 / 静态演示）
 │   │   ├── assetUrl.ts                 # 子路径静态资源解析工具
 │   │   ├── bodyMapHelper.ts            # 人体热区聚合映射
+│   │   ├── poseEngine.ts               # MediaPipe 懒加载推理引擎与 GPU->CPU 降级
+│   │   ├── poseMetrics.ts              # 运动学纯函数引擎与 FMS/SFMA 动作角度规则表
+│   │   ├── poseRenderer.ts             # Canvas 分层骨骼/角度渲染与自适配 JPEG 导出
 │   │   └── staticDemoApi.ts            # 纯前端 localStorage 静态演示引擎
-│   └── pages/                          # 登录、工作台、会员详情、FMS/SFMA 评估、报告与图鉴页
+│   └── pages/                          # 登录、工作台、AI 姿态实验室、会员详情、FMS/SFMA 评估、报告与图鉴页
+├── tests/                              # Node 原生 node:test 基础设施与 AI 运动学单元测试
 ├── .env.pages                          # 静态演示构建模式环境变量
 ├── package.json
 └── vite.config.ts
