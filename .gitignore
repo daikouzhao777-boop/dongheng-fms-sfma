@@ -13,3 +13,5 @@ dist-pages/
 .DS_Store
 Thumbs.db
 GEMINI.md
+.worktrees/
+.superpowers/
