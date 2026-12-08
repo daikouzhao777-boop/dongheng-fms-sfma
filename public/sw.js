@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dongheng-static-v2';
+const CACHE_NAME = 'dongheng-static-v3';
 
 function scopedUrl(relPath) {
   return new URL(relPath, self.registration.scope).toString();
@@ -46,8 +46,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-First for static 3D illustrations and PWA icons
-  if (relPath.startsWith('images/') || relPath.startsWith('icons/')) {
+  // Cache-First for static 3D illustrations, PWA icons, and on-demand MediaPipe assets
+  if (relPath.startsWith('images/') || relPath.startsWith('icons/') || relPath.startsWith('mediapipe/')) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);

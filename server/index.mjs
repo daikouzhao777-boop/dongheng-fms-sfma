@@ -25,8 +25,10 @@ const DIST_DIR = path.join(__dirname, '..', 'dist');
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -35,6 +37,8 @@ const MIME_TYPES = {
   '.webp': 'image/webp',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.wasm': 'application/wasm',
+  '.task': 'application/octet-stream',
 };
 
 function resolveAuthSecret(uploadsDir, overrideSecret) {

@@ -4,13 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "sync:mediapipe": "node scripts/sync-mediapipe-wasm.mjs",
     "dev:api": "node server/index.mjs",
+    "predev:web": "npm run sync:mediapipe",
     "dev:web": "vite",
+    "prebuild": "npm run sync:mediapipe",
     "build": "tsc --noEmit && vite build",
+    "prebuild:pages": "npm run sync:mediapipe",
     "build:pages": "tsc --noEmit && vite build --mode pages",
-    "start": "node server/index.mjs"
+    "start": "node server/index.mjs",
+    "test:pose": "node --test tests/mediapipeInfra.test.mjs tests/poseMetrics.test.ts tests/poseEngineAndRenderer.test.ts"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.3.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
