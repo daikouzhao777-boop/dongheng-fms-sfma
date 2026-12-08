@@ -752,6 +752,12 @@ export const PoseAnalyzerWorkbench: React.FC<PoseAnalyzerWorkbenchProps> = ({
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               onEnded={() => setIsPlaying(false)}
+              onError={() => {
+                pendingInitialVideoAnalyzeRef.current = false;
+                setIsPlaying(false);
+                setStatus('error');
+                setErrorMessage('该视频格式暂不支持当前浏览器解码或文件已损坏，请换用常见 H.264 MP4 / WebM 短视频或改用照片分析。');
+              }}
               className="max-h-[240px] w-full object-contain"
             />
           </div>

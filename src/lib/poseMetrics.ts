@@ -232,8 +232,13 @@ function isFinitePoint(pt?: NormalizedPoint | null): pt is NormalizedPoint {
   return pt != null && Number.isFinite(pt.x) && Number.isFinite(pt.y);
 }
 
+function normalizeVisibility(vis?: number): number {
+  if (vis === undefined) return 1;
+  return Number.isFinite(vis) ? Math.max(0, Math.min(1, vis)) : 0;
+}
+
 function isPointVisible(pt?: NormalizedPoint | null): pt is NormalizedPoint {
-  return isFinitePoint(pt) && (pt.visibility ?? 1) >= POSE_VISIBILITY_THRESHOLD;
+  return isFinitePoint(pt) && normalizeVisibility(pt.visibility) >= POSE_VISIBILITY_THRESHOLD;
 }
 
 function roundOneDecimal(value: number): number {
@@ -345,7 +350,7 @@ function midpoint(a: NormalizedPoint, b: NormalizedPoint): NormalizedPoint {
     x: (a.x + b.x) / 2,
     y: (a.y + b.y) / 2,
     z: (a.z + b.z) / 2,
-    visibility: Math.min(a.visibility ?? 1, b.visibility ?? 1),
+    visibility: Math.min(normalizeVisibility(a.visibility), normalizeVisibility(b.visibility)),
   };
 }
 
@@ -913,7 +918,7 @@ export function analyzePoseMetrics(
   for (const pt of landmarks) {
     if (isFinitePoint(pt)) {
       finiteCount += 1;
-      const vis = Math.max(0, Math.min(1, pt.visibility ?? 1));
+      const vis = normalizeVisibility(pt.visibility);
       visibilitySum += vis;
       if (vis >= POSE_VISIBILITY_THRESHOLD) {
         visibleCount += 1;

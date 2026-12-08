@@ -98,3 +98,13 @@ test('appendPoseNote 追加摘要不覆盖原备注且正确处理空白与重�
     '脚跟轻微离地\n【AI姿态测量】深蹲：左膝 92°'
   );
 });
+
+test('显式传入 visibility=NaN 时 avgVisibility 仍为有限值且摘要不含 NaN', () => {
+  const pts = makeStandingLandmarks({
+    0: { visibility: Number.NaN },
+    11: { visibility: Number.NaN },
+  });
+  const report = analyzePoseMetrics(pts, null, 'DEEP_SQUAT', 4 / 3);
+  assert.equal(Number.isFinite(report.avgVisibility), true);
+  assert.equal(report.summaryText.includes('NaN'), false);
+});

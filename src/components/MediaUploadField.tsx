@@ -193,7 +193,8 @@ export const MediaUploadField: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => onChange(urls.filter((_, i) => i !== idx))}
-                className="pressable absolute right-1 top-1 z-10 rounded-lg bg-[#0f2322]/75 p-1 text-white opacity-95 transition hover:bg-rose-600"
+                disabled={uploading || analyzerSaving}
+                className="pressable absolute right-1 top-1 z-10 rounded-lg bg-[#0f2322]/75 p-1 text-white opacity-95 transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-45"
                 title="移除媒体"
               >
                 <Trash2 className="h-3 w-3" />
@@ -205,7 +206,12 @@ export const MediaUploadField: React.FC<Props> = ({
 
       <BottomSheet
         open={analyzerOpen}
-        onClose={() => !analyzerSaving && setAnalyzerOpen(false)}
+        onClose={() => {
+          if (!analyzerSaving) {
+            setAnalyzerOpen(false);
+            setError('');
+          }
+        }}
         title="AI 骨骼与角度分析"
         subtitle={movementTitle || '端侧 MediaPipe 辅助测量'}
         allowExpand
