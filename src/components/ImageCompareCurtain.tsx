@@ -5,12 +5,28 @@ interface Props {
   startSrc: string;
   finishSrc: string;
   title: string;
+  startLabel?: string;
+  finishLabel?: string;
+  caption?: string;
+  aspectClassName?: string;
+  imageFit?: 'cover' | 'contain';
 }
 
-export const ImageCompareCurtain: React.FC<Props> = ({ startSrc, finishSrc, title }) => {
+export const ImageCompareCurtain: React.FC<Props> = ({
+  startSrc,
+  finishSrc,
+  title,
+  startLabel = '起始姿势',
+  finishLabel = '完成姿势',
+  caption = '按住滑帘左右拖动，实时对照「起始姿势 ↔ 完成姿势」关节位移轨迹',
+  aspectClassName = 'aspect-[4/3]',
+  imageFit = 'cover',
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [percent, setPercent] = useState(50);
   const [dragging, setDragging] = useState(false);
+
+  const imgFitClass = imageFit === 'contain' ? 'object-contain' : 'object-cover';
 
   const updateFromClientX = (clientX: number) => {
     const el = containerRef.current;
@@ -35,13 +51,13 @@ export const ImageCompareCurtain: React.FC<Props> = ({ startSrc, finishSrc, titl
         }}
         onPointerUp={() => setDragging(false)}
         onPointerCancel={() => setDragging(false)}
-        className="relative aspect-[4/3] w-full cursor-ew-resize overflow-hidden rounded-2xl border border-[#102626]/10 bg-[#dde5e3] select-none"
+        className={`relative ${aspectClassName} w-full cursor-ew-resize overflow-hidden rounded-2xl border border-[#102626]/10 bg-[#dde5e3] select-none`}
       >
         {/* Base Layer: Finish Pose */}
         <img
           src={finishSrc}
-          alt={`${title} 完成姿势`}
-          className="h-full w-full object-cover"
+          alt={`${title} ${finishLabel}`}
+          className={`h-full w-full ${imgFitClass}`}
           draggable={false}
         />
 
@@ -54,18 +70,18 @@ export const ImageCompareCurtain: React.FC<Props> = ({ startSrc, finishSrc, titl
         >
           <img
             src={startSrc}
-            alt={`${title} 起始姿势`}
-            className="h-full w-full object-cover"
+            alt={`${title} ${startLabel}`}
+            className={`h-full w-full ${imgFitClass}`}
             draggable={false}
           />
         </div>
 
         {/* Labels */}
         <span className="pointer-events-none absolute left-3 top-3 rounded-lg bg-[#0f2322]/78 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-          起始姿势
+          {startLabel}
         </span>
         <span className="pointer-events-none absolute right-3 top-3 rounded-lg bg-[#176C6B]/88 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-          完成姿势
+          {finishLabel}
         </span>
 
         {/* Divider Line & Draggable Handle */}
@@ -79,9 +95,7 @@ export const ImageCompareCurtain: React.FC<Props> = ({ startSrc, finishSrc, titl
         </div>
       </div>
 
-      <p className="text-center text-[11px] text-[#647877]">
-        按住滑帘左右拖动，实时对照「起始姿势 ↔ 完成姿势」关节位移轨迹
-      </p>
+      {caption && <p className="text-center text-[11px] text-[#647877]">{caption}</p>}
     </div>
   );
 };
